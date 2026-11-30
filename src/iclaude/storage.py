@@ -1,0 +1,232 @@
+"""Chats, projects and memory, stored in SQLite and Markdown files with automatic backups."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .config import Paths
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    folder TEXT,
+    created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chats (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    project_id TEXT,
+    workdir TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    context_start INTEGER NOT NULL DEFAULT 0,
+    todos TEXT NOT NULL DEFAULT '[]',
+    created REAL NOT NULL,
+    updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    chat_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (chat_id, idx)
+);
+"""
+
+
+@dataclass
+class Chat:
+    id: str
+    title: str
+    project_id: str | None
+    workdir: str
+    mode: str
+    summary: str = ""
+    context_start: int = 0
+    todos: list[dict[str, Any]] = field(default_factory=list)
+    created: float = 0.0
+    updated: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.__dict__.copy()
+
+
+class Store:
+    def __init__(self, paths: Paths) -> None:
+        self.paths = paths
+        paths.ensure()
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(paths.db, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self.conn.commit()
+
+    # ---- projects -------------------------------------------------------
+    def create_project(self, name: str, folder: str | None = None) -> dict[str, Any]:
+        pid = uuid.uuid4().hex[:12]
+        with self._lock:
+            self.conn.execute("INSERT INTO projects VALUES (?,?,?,?)", (pid, name, folder, time.time()))
+            self.conn.commit()
+        return {"id": pid, "name": name, "folder": folder}
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM projects ORDER BY created").fetchall()
+        return [dict(r) for r in rows]
+
+    def get_project(self, pid: str) -> dict[str, Any] | None:
+        row = self.conn.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+        return dict(row) if row else None
+
+    def delete_project(self, pid: str) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM projects WHERE id=?", (pid,))
+            self.conn.execute("UPDATE chats SET project_id=NULL WHERE project_id=?", (pid,))
+            self.conn.commit()
+
+    # ---- chats ----------------------------------------------------------
+    def create_chat(
+        self,
+        title: str = "New chat",
+        project_id: str | None = None,
+        workdir: str | None = None,
+        mode: str = "ask",
+    ) -> Chat:
+        cid = uuid.uuid4().hex[:12]
+        if not workdir:
+            project = self.get_project(project_id) if project_id else None
+            if project and project.get("folder"):
+                workdir = project["folder"]
+            else:
+                wd = self.paths.workspaces / cid
+                wd.mkdir(parents=True, exist_ok=True)
+                workdir = str(wd)
+        now = time.time()
+        chat = Chat(cid, title, project_id, str(workdir), mode, created=now, updated=now)
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO chats (id,title,project_id,workdir,mode,created,updated) VALUES (?,?,?,?,?,?,?)",
+                (cid, title, project_id, chat.workdir, mode, now, now),
+            )
+            self.conn.commit()
+        return chat
+
+    def _row_to_chat(self, row: sqlite3.Row) -> Chat:
+        d = dict(row)
+        d["todos"] = json.loads(d.get("todos") or "[]")
+        return Chat(**d)
+
+    def get_chat(self, cid: str) -> Chat | None:
+        row = self.conn.execute("SELECT * FROM chats WHERE id=?", (cid,)).fetchone()
+        return self._row_to_chat(row) if row else None
+
+    def list_chats(self) -> list[Chat]:
+        rows = self.conn.execute("SELECT * FROM chats ORDER BY updated DESC").fetchall()
+        return [self._row_to_chat(r) for r in rows]
+
+    def update_chat(self, cid: str, **fields: Any) -> None:
+        allowed = {"title", "project_id", "workdir", "mode", "summary", "context_start", "todos"}
+        sets, vals = [], []
+        for k, v in fields.items():
+            if k not in allowed:
+                raise ValueError(f"cannot update {k}")
+            sets.append(f"{k}=?")
+            vals.append(json.dumps(v) if k == "todos" else v)
+        sets.append("updated=?")
+        vals.append(time.time())
+        with self._lock:
+            self.conn.execute(f"UPDATE chats SET {','.join(sets)} WHERE id=?", (*vals, cid))
+            self.conn.commit()
+
+    def delete_chat(self, cid: str) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM chats WHERE id=?", (cid,))
+            self.conn.execute("DELETE FROM messages WHERE chat_id=?", (cid,))
+            self.conn.commit()
+
+    # ---- messages -------------------------------------------------------
+    def messages(self, cid: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT data FROM messages WHERE chat_id=? ORDER BY idx", (cid,)).fetchall()
+        return [json.loads(r["data"]) for r in rows]
+
+    def append_message(self, cid: str, message: dict[str, Any]) -> int:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT COALESCE(MAX(idx), -1) + 1 AS n FROM messages WHERE chat_id=?", (cid,)
+            ).fetchone()
+            idx = int(row["n"])
+            self.conn.execute("INSERT INTO messages VALUES (?,?,?)", (cid, idx, json.dumps(message)))
+            self.conn.execute("UPDATE chats SET updated=? WHERE id=?", (time.time(), cid))
+            self.conn.commit()
+        return idx
+
+    # ---- backups --------------------------------------------------------
+    def backup(self, keep: int = 20) -> Path:
+        """Copy the database, memory and skills into a dated folder; keep the newest ``keep``."""
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = self.paths.backups / stamp
+        n = 1
+        while dest.exists():
+            dest = self.paths.backups / f"{stamp}-{n}"
+            n += 1
+        dest.mkdir(parents=True)
+        with self._lock:
+            target = sqlite3.connect(dest / "chats.db")
+            self.conn.backup(target)
+            target.close()
+        for name in ("memory", "skills"):
+            src = self.paths.home / name
+            if src.exists():
+                shutil.copytree(src, dest / name)
+        if self.paths.config.exists():
+            shutil.copy2(self.paths.config, dest / "config.json")
+        backups = sorted(p for p in self.paths.backups.iterdir() if p.is_dir())
+        for old in backups[: max(0, len(backups) - keep)]:
+            shutil.rmtree(old, ignore_errors=True)
+        return dest
+
+
+class Memory:
+    """Plain Markdown memory: one global file plus one file per project."""
+
+    def __init__(self, paths: Paths) -> None:
+        self.dir = paths.memory
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def _file(self, project_id: str | None) -> Path:
+        return self.dir / (f"project-{project_id}.md" if project_id else "global.md")
+
+    def read(self, project_id: str | None = None) -> str:
+        f = self._file(project_id)
+        return f.read_text() if f.exists() else ""
+
+    def write(self, text: str, project_id: str | None = None) -> None:
+        f = self._file(project_id)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(text)
+        tmp.replace(f)
+
+    def append(self, note: str, project_id: str | None = None) -> None:
+        current = self.read(project_id).rstrip()
+        stamp = datetime.now().strftime("%Y-%m-%d")
+        line = f"- ({stamp}) {note.strip()}"
+        self.write((current + "\n" if current else "") + line + "\n", project_id)
+
+    def combined(self, project_id: str | None) -> str:
+        parts = []
+        g = self.read(None).strip()
+        if g:
+            parts.append("## Global memory\n" + g)
+        if project_id:
+            p = self.read(project_id).strip()
+            if p:
+                parts.append("## Project memory\n" + p)
+        return "\n\n".join(parts)

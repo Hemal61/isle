@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iClaude</title>
+  <link rel="icon" href="/assets/logo/iclaude.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/vendor/hljs-dark.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true">
+        <rect x="64" y="64" width="896" height="896" rx="200" class="logo-bg"/>
+        <circle cx="512" cy="318" r="170" class="logo-glow"/>
+        <circle cx="512" cy="318" r="84" class="logo-dot"/>
+        <rect x="452" y="452" width="120" height="380" rx="60" class="logo-stem"/>
+      </svg>
+      <span class="brand-name">iClaude</span>
+      <button class="icon-btn" id="collapse-sidebar" title="Hide sidebar (⌘\)">«</button>
+    </div>
+    <button class="primary wide" id="new-chat">＋ New chat</button>
+    <div class="side-section">
+      <div class="side-head"><span>Projects</span><button class="icon-btn small" id="new-project" title="New project">＋</button></div>
+      <div id="project-list"></div>
+    </div>
+    <div class="side-section grow">
+      <div class="side-head"><span>Chats</span></div>
+      <input id="chat-search" class="search" placeholder="Search chats">
+      <div id="chat-list"></div>
+    </div>
+    <div class="side-foot">
+      <button class="ghost wide" id="open-updates">⟳ Check Claude updates</button>
+      <button class="ghost wide" id="open-settings">⚙ Settings &amp; memory</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <button class="icon-btn" id="show-sidebar" title="Show sidebar">☰</button>
+      <div class="title-wrap">
+        <input id="chat-title" class="title-input" value="New chat" spellcheck="false" aria-label="Chat title">
+        <button class="workdir" id="workdir" title="Working folder: tools can only act here unless you approve"></button>
+      </div>
+      <div class="top-actions">
+        <select id="mode" title="Permission mode">
+          <option value="ask">Ask every time</option>
+          <option value="auto">Auto in folder</option>
+          <option value="readonly">Read-only</option>
+        </select>
+        <button class="ring-btn" id="ctx-ring" title="Context usage">
+          <svg viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="15"/><circle class="ring-fill" id="ring-fill" cx="18" cy="18" r="15"/></svg>
+          <span id="ring-label">0%</span>
+        </button>
+        <button class="ghost" id="refresh" title="Clear the context but keep the system prompt and memory">↻<span class="lbl"> Refresh</span></button>
+        <button class="model-pill" id="model-toggle" title="Turn the model on or off">
+          <span class="light" id="model-light"></span><span id="model-label">Model</span>
+        </button>
+        <button class="icon-btn" id="toggle-artifacts" title="Artifacts (⌘.)">▦</button>
+      </div>
+    </header>
+
+    <section id="chat-scroll">
+      <div id="empty" class="empty">
+        <svg class="logo big" viewBox="0 0 1024 1024" aria-hidden="true">
+          <rect x="64" y="64" width="896" height="896" rx="200" class="logo-bg"/>
+          <circle cx="512" cy="318" r="170" class="logo-glow"/>
+          <circle cx="512" cy="318" r="84" class="logo-dot"/>
+          <rect x="452" y="452" width="120" height="380" rx="60" class="logo-stem"/>
+        </svg>
+        <h1>How can I help?</h1>
+        <p class="muted">Everything runs on this Mac. Nothing leaves it.</p>
+        <div class="suggestions">
+          <button class="chip">Write a Python script that renames photos by date</button>
+          <button class="chip">Explain the files in my working folder</button>
+          <button class="chip">Build a small HTML page with a todo list</button>
+        </div>
+      </div>
+      <div id="messages"></div>
+    </section>
+
+    <div id="composer-wrap">
+      <div id="todo-panel" class="hidden"></div>
+      <div id="status-line" class="hidden"></div>
+      <div id="composer">
+        <div id="attach-list"></div>
+        <textarea id="input" rows="1" placeholder="Message iClaude…  (Enter to send, Shift+Enter for a new line)"></textarea>
+        <div class="composer-row">
+          <label class="icon-btn" title="Attach files">📎<input type="file" id="file-input" multiple hidden></label>
+          <span class="muted small" id="hint"></span>
+          <button class="primary" id="send">Send ↑</button>
+          <button class="danger hidden" id="stop">■ Stop</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside id="artifacts" class="hidden">
+    <div class="art-head">
+      <select id="art-select"></select>
+      <div class="art-tabs">
+        <button data-view="code" class="tab active">Code</button>
+        <button data-view="preview" class="tab">Preview</button>
+      </div>
+      <button class="icon-btn small" id="art-copy" title="Copy">⧉</button>
+      <button class="icon-btn small" id="art-download" title="Download">⤓</button>
+      <button class="icon-btn small" id="art-close" title="Close">✕</button>
+    </div>
+    <div id="art-body"><p class="muted pad">Code blocks and files from this chat appear here.</p></div>
+  </aside>
+</div>
+
+<dialog id="modal">
+  <div class="modal-head"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-close">✕</button></div>
+  <div id="modal-body"></div>
+</dialog>
+
+<script src="/static/vendor/marked.min.js"></script>
+<script src="/static/vendor/purify.min.js"></script>
+<script src="/static/vendor/highlight.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

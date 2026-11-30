@@ -1,0 +1,561 @@
+"""The agent loop: plan, call tools, read results, retry on errors, stop when done.
+
+One "step" is one model reply. After each reply:
+  * no tool calls      -> the task is done (or the model asked you something)
+  * tool calls         -> each is checked by the guard, permission-checked, run,
+                          and its result goes back to the model for the next step
+Safety nets for a weaker model: a step cap, a limit on errors in a row, loop
+detection (the same call over and over), and automatic context compaction.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import platform
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ..config import AgentConfig
+from ..permissions import check as check_permission
+from ..providers.base import Completion, Provider, TextDelta, ThinkingDelta, complete
+from ..tools.base import Tool, ToolContext, ToolResult
+from .context import SUMMARY_PROMPT, TokenCounter, rough_tokens, split_point, to_model, transcript
+from .guard import check_call
+
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+AskPermission = Callable[[dict[str, Any]], Awaitable[bool]]
+
+SYSTEM_PROMPT = """You are iClaude, a careful and capable assistant running fully offline on the user's Mac.
+You help with coding, writing, analysis and everyday tasks, and you can act through tools.
+
+How to work:
+- For a task with several steps, first write a short plan with todo_write, then work through it,
+  updating the plan as steps finish.
+- Use tools to look before you change things: read files before editing them, search instead of guessing.
+- Call tools with exactly one JSON object of arguments that matches the tool's schema.
+- Prefer edit_file for small changes; copy old_string exactly from read_file output (without line numbers).
+- After changing code, run it or its tests to check your work. If a tool returns an error, read it,
+  fix the cause, and try again differently. Never repeat the exact same failing call.
+- Keep shell commands short-lived; do not start servers that never exit.
+- When the task is complete, stop calling tools and reply with a brief summary of what you did.
+- If something is ambiguous or risky, ask the user instead of guessing.
+- Write answers in clear Markdown. Use fenced code blocks with a language tag.
+"""
+
+
+@dataclass
+class Conversation:
+    """The messages of one chat plus its compaction state. Persists through `on_change` if given."""
+
+    id: str
+    workdir: Path
+    mode: str = "ask"
+    project_id: str | None = None
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    summary: str = ""
+    context_start: int = 0
+    todos: list[dict[str, Any]] = field(default_factory=list)
+    on_append: Callable[[dict[str, Any]], None] | None = None
+    on_state: Callable[[str, int], None] | None = None
+
+    def add(self, msg: dict[str, Any]) -> dict[str, Any]:
+        msg.setdefault("ts", time.time())
+        self.messages.append(msg)
+        if self.on_append:
+            self.on_append(msg)
+        return msg
+
+    def set_compaction(self, summary: str, start: int) -> None:
+        self.summary, self.context_start = summary, start
+        if self.on_state:
+            self.on_state(summary, start)
+
+
+@dataclass
+class AgentServices:
+    memory: Any = None  # storage.Memory
+    skills: Any = None  # skills.SkillLibrary
+    store: Any = None  # storage.Store
+
+
+async def _noop_emit(_: dict[str, Any]) -> None:
+    return None
+
+
+async def _deny_all(_: dict[str, Any]) -> bool:
+    return False
+
+
+class Agent:
+    def __init__(
+        self,
+        provider: Provider,
+        tools: list[Tool],
+        cfg: AgentConfig | None = None,
+        services: AgentServices | None = None,
+        emit: Emit | None = None,
+        ask_permission: AskPermission | None = None,
+        system_prompt: str = SYSTEM_PROMPT,
+        is_subagent: bool = False,
+    ) -> None:
+        self.provider = provider
+        self.tools = {t.name: t for t in tools}
+        self.cfg = cfg or AgentConfig()
+        self.services = services or AgentServices()
+        self.emit = emit or _noop_emit
+        self.ask_permission = ask_permission or _deny_all
+        self.system_prompt = system_prompt
+        self.is_subagent = is_subagent
+        self.counter = TokenCounter()
+        self.cancel = asyncio.Event()
+        self.last_prompt_tokens = 0
+
+    # ------------------------------------------------------------------ prompt
+    def build_system(self, conv: Conversation) -> str:
+        parts = [self.system_prompt.strip()]
+        parts.append(
+            "## Environment\n"
+            f"- Working folder: {conv.workdir}\n"
+            f"- Date: {datetime.now():%A %d %B %Y, %H:%M}\n"
+            f"- System: {platform.system()} {platform.machine()}\n"
+            f"- Permission mode: {conv.mode}"
+            + (" (read-only: you cannot change files or run commands)" if conv.mode == "readonly" else "")
+        )
+        if self.services.memory is not None:
+            mem = self.services.memory.combined(conv.project_id)
+            if mem:
+                parts.append(
+                    "# Memory (facts saved earlier; trust them unless the user says otherwise)\n" + mem
+                )
+        if self.services.skills is not None and "load_skill" in self.tools:
+            sk = self.services.skills.prompt_section()
+            if sk:
+                parts.append(sk)
+        if conv.todos:
+            marks = {"pending": "[ ]", "in_progress": "[~]", "done": "[x]"}
+            plan = "\n".join(f"{marks.get(t['status'], '[ ]')} {t['content']}" for t in conv.todos)
+            parts.append("## Current plan\n" + plan)
+        return "\n\n".join(parts)
+
+    def model_messages(self, conv: Conversation) -> list[dict[str, Any]]:
+        msgs: list[dict[str, Any]] = [{"role": "system", "content": self.build_system(conv)}]
+        if conv.summary:
+            msgs.append({"role": "user", "content": "[Summary of the earlier conversation]\n" + conv.summary})
+            msgs.append({"role": "assistant", "content": "Understood. I'll continue from there."})
+        for m in conv.messages[conv.context_start :]:
+            msgs.append(to_model(m))
+        return msgs
+
+    def tool_schemas(self, conv: Conversation) -> list[dict[str, Any]]:
+        return [t.schema() for t in self.tools.values()]
+
+    def context_usage(self, conv: Conversation) -> dict[str, int]:
+        used = self.counter.estimate(self.model_messages(conv), self.tool_schemas(conv))
+        return {"used": used, "window": self.provider.context_window}
+
+    # -------------------------------------------------------------- compaction
+    async def maybe_compact(self, conv: Conversation, force: bool = False) -> bool:
+        window = self.provider.context_window
+        used = self.counter.estimate(self.model_messages(conv), self.tool_schemas(conv))
+        if not force and used < self.cfg.compact_at * window:
+            return False
+        cut = split_point(conv.messages, conv.context_start, self.cfg.keep_recent_messages)
+        if cut <= conv.context_start:
+            return False
+        old = conv.messages[conv.context_start : cut]
+        await self.emit({"type": "status", "text": "Compacting older messages into a summary…"})
+        previous = f"Earlier summary:\n{conv.summary}\n" if conv.summary else ""
+        prompt = SUMMARY_PROMPT.format(previous=previous, transcript=transcript(old))
+        # Keep the summarization request itself inside the window.
+        max_chars = int(window * 3.5 * 0.6)
+        if len(prompt) > max_chars:
+            prompt = prompt[: max_chars // 2] + "\n…\n" + prompt[-max_chars // 2 :]
+        try:
+            result = await complete(
+                self.provider,
+                [
+                    {"role": "system", "content": "You write concise, factual summaries."},
+                    {"role": "user", "content": prompt},
+                ],
+                max_tokens=800,
+                temperature=0.2,
+            )
+            summary = result.text.strip() or transcript(old, limit=200)[-4000:]
+        except Exception:
+            summary = transcript(old, limit=200)[-4000:]
+        conv.set_compaction(summary, cut)
+        await self.emit({"type": "compacted", "summary": summary, "context_start": cut})
+        await self.emit({"type": "usage", **self.context_usage(conv)})
+        return True
+
+    # -------------------------------------------------------------------- run
+    async def run(self, conv: Conversation, user_text: str | None = None) -> str:
+        """Run until the model stops calling tools. Returns the final assistant text."""
+        self.cancel.clear()
+        if user_text is not None:
+            conv.add({"role": "user", "content": user_text})
+        steps = 0
+        errors_in_row = 0
+        recent: list[str] = []
+        loop_warned = False
+        empty_retries = 0
+        final_text = ""
+
+        while True:
+            if self.cancel.is_set():
+                await self.emit({"type": "stopped"})
+                return final_text
+            if steps >= self.cfg.max_steps:
+                msg = f"Stopped after {steps} steps (the step limit). Say 'continue' to keep going."
+                conv.add({"role": "assistant", "content": msg, "notice": True})
+                await self.emit({"type": "error", "text": msg})
+                return msg
+
+            await self.maybe_compact(conv)
+            messages = self.model_messages(conv)
+            schemas = self.tool_schemas(conv)
+            raw_est = int(self.counter.estimate(messages, schemas) / self.counter.ratio)
+            await self.emit(
+                {
+                    "type": "usage",
+                    "used": int(raw_est * self.counter.ratio),
+                    "window": self.provider.context_window,
+                }
+            )
+
+            comp = await self._call_model(messages, schemas)
+            if comp is None:  # stopped or failed (already reported)
+                return final_text
+            steps += 1
+            if comp.usage and comp.usage.prompt_tokens:
+                self.counter.calibrate(raw_est, comp.usage.prompt_tokens)
+                self.last_prompt_tokens = comp.usage.prompt_tokens
+                await self.emit(
+                    {
+                        "type": "usage",
+                        "used": comp.usage.prompt_tokens + comp.usage.completion_tokens,
+                        "window": self.provider.context_window,
+                    }
+                )
+
+            calls = list(comp.tool_calls)
+            if not calls:
+                promoted = self._json_text_call(comp.text)
+                if promoted:
+                    calls = [promoted]
+                    comp.text = ""
+
+            assistant: dict[str, Any] = {"role": "assistant", "content": comp.text}
+            if comp.thinking:
+                assistant["thinking"] = comp.thinking
+            if calls:
+                assistant["tool_calls"] = [
+                    {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments}}
+                    for c in calls
+                ]
+            conv.add(assistant)
+            await self.emit({"type": "assistant_done", "text": comp.text})
+
+            if not calls:
+                if not comp.text.strip() and empty_retries < 1:
+                    empty_retries += 1
+                    conv.add(
+                        {
+                            "role": "user",
+                            "internal": True,
+                            "content": "[iClaude] Your last reply was empty. Continue the task, or summarize "
+                            "what you did if it is finished.",
+                        }
+                    )
+                    continue
+                if comp.finish_reason == "length":
+                    conv.add(
+                        {
+                            "role": "user",
+                            "internal": True,
+                            "content": "[iClaude] Your reply was cut off by the length limit. "
+                            "Continue exactly where you stopped.",
+                        }
+                    )
+                    continue
+                final_text = comp.text
+                await self.emit({"type": "done", "steps": steps})
+                return final_text
+
+            for call in calls:
+                if self.cancel.is_set():
+                    conv.add(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "name": call.name,
+                            "content": "Stopped by the user before this ran.",
+                            "is_error": True,
+                        }
+                    )
+                    continue
+                _, ok = await self._handle_call(conv, call.id, call.name, call.arguments, recent)
+                errors_in_row = 0 if ok else errors_in_row + 1
+
+            if self.cancel.is_set():
+                await self.emit({"type": "stopped"})
+                return final_text
+
+            # Loop detection: the same call (same tool, same arguments) again and again.
+            if (
+                len(recent) >= self.cfg.loop_repeat_limit
+                and len(set(recent[-self.cfg.loop_repeat_limit :])) == 1
+            ):
+                if loop_warned:
+                    msg = "Stopped: the model kept repeating the same action. Try rephrasing the request."
+                    conv.add({"role": "assistant", "content": msg, "notice": True})
+                    await self.emit({"type": "error", "text": msg})
+                    return msg
+                loop_warned = True
+                recent.clear()
+                conv.add(
+                    {
+                        "role": "user",
+                        "internal": True,
+                        "content": "[iClaude] You have made the same tool call several times with the same "
+                        "result. Stop repeating it. Try a different approach, or explain what is "
+                        "blocking you.",
+                    }
+                )
+                await self.emit(
+                    {"type": "status", "text": "Loop detected: nudging the model to change approach."}
+                )
+
+            if errors_in_row >= self.cfg.max_consecutive_errors:
+                msg = f"Stopped after {errors_in_row} failed tool calls in a row."
+                conv.add({"role": "assistant", "content": msg, "notice": True})
+                await self.emit({"type": "error", "text": msg})
+                return msg
+
+    async def _call_model(
+        self, messages: list[dict[str, Any]], schemas: list[dict[str, Any]]
+    ) -> Completion | None:
+        for attempt in range(3):
+            final: Completion | None = None
+            stream_task: asyncio.Task[Completion | None] | None = None
+
+            async def consume() -> Completion | None:
+                done: Completion | None = None
+                async for ev in self.provider.stream(messages, schemas or None):
+                    if isinstance(ev, TextDelta):
+                        await self.emit({"type": "text", "delta": ev.text})
+                    elif isinstance(ev, ThinkingDelta):
+                        await self.emit({"type": "thinking", "delta": ev.text})
+                    elif isinstance(ev, Completion):
+                        done = ev
+                return done
+
+            stream_task = asyncio.create_task(consume())
+            cancel_wait = asyncio.create_task(self.cancel.wait())
+            try:
+                finished, _ = await asyncio.wait(
+                    {stream_task, cancel_wait}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if cancel_wait in finished:
+                    stream_task.cancel()
+                    await self.emit({"type": "stopped"})
+                    return None
+                final = stream_task.result()
+                return final or Completion()
+            except Exception as e:
+                if attempt == 2:
+                    await self.emit({"type": "error", "text": f"Model request failed: {e}"})
+                    return None
+                await self.emit({"type": "status", "text": f"Model request failed ({e}); retrying…"})
+                await asyncio.sleep(1.5 * (attempt + 1))
+            finally:
+                cancel_wait.cancel()
+        return None
+
+    def _json_text_call(self, text: str):  # -> ToolCall | None
+        """A model sometimes writes a call as plain JSON text. Treat it as a call if it clearly is one."""
+        from ..providers.base import ToolCall
+
+        s = text.strip()
+        if s.startswith("```"):
+            s = s.strip("`").removeprefix("json").strip()
+        if not (s.startswith("{") and s.endswith("}")):
+            return None
+        try:
+            data = json.loads(s)
+        except json.JSONDecodeError:
+            return None
+        name = data.get("name") or data.get("tool")
+        if not isinstance(name, str) or name not in self.tools:
+            return None
+        args = data.get("arguments", data.get("parameters", data.get("args", {})))
+        return ToolCall(
+            id="call_" + uuid.uuid4().hex[:10],
+            name=name,
+            arguments=args if isinstance(args, str) else json.dumps(args),
+        )
+
+    async def _handle_call(
+        self, conv: Conversation, call_id: str, name: str, raw_args: str, recent: list[str]
+    ) -> tuple[ToolResult, bool]:
+        g = check_call(name, raw_args, self.tools)
+        await self.emit(
+            {
+                "type": "tool_call",
+                "id": call_id,
+                "name": g.tool.name if g.tool else name,
+                "args": g.args if g.ok else raw_args,
+                "repairs": g.repairs,
+            }
+        )
+        if not g.ok or g.tool is None:
+            result = ToolResult(f"Error: {g.error} Fix the call and try again.", is_error=True)
+            return await self._record(conv, call_id, name, g.args, result, recent, raw_args), False
+
+        tool, args = g.tool, g.args
+        ctx = ToolContext(
+            workdir=conv.workdir,
+            chat_id=conv.id,
+            project_id=conv.project_id,
+            timeout_s=self.cfg.shell_timeout_s,
+            sandbox=self.cfg.sandbox,
+            services={
+                "memory": self.services.memory,
+                "skills": self.services.skills,
+                "store": self.services.store if not self.is_subagent else None,
+                "run_subagent": None if self.is_subagent else self._run_subagent,
+                "parent_call_id": call_id,
+                "conversation": conv,
+            },
+        )
+        verdict = check_permission(conv.mode, tool, args, ctx)
+        if verdict.decision == "deny":
+            result = ToolResult(f"Not allowed: {verdict.reason}", is_error=True)
+            return await self._record(conv, call_id, tool.name, args, result, recent), False
+        if verdict.decision == "ask":
+            approved = await self.ask_permission(
+                {
+                    "call_id": call_id,
+                    "tool": tool.name,
+                    "args": args,
+                    "reason": verdict.reason,
+                    "destructive": verdict.destructive,
+                }
+            )
+            if not approved:
+                result = ToolResult(
+                    "The user declined this action. Do not retry it; ask the user what they "
+                    "would like instead, or choose another way.",
+                    is_error=True,
+                )
+                return await self._record(conv, call_id, tool.name, args, result, recent), False
+
+        run_task = asyncio.create_task(tool.run(args, ctx))
+        cancel_wait = asyncio.create_task(self.cancel.wait())
+        started = time.monotonic()
+        try:
+            finished, _ = await asyncio.wait({run_task, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
+            if cancel_wait in finished:
+                run_task.cancel()
+                result = ToolResult("Stopped by the user while running.", is_error=True)
+            else:
+                result = run_task.result()
+        except Exception as e:
+            result = ToolResult(f"Error while running {tool.name}: {type(e).__name__}: {e}", is_error=True)
+        finally:
+            cancel_wait.cancel()
+        if tool.name == "todo_write" and result.data:
+            conv.todos = result.data.get("todos", [])
+        return await self._record(
+            conv, call_id, tool.name, args, result, recent, elapsed=time.monotonic() - started
+        ), not result.is_error
+
+    async def _record(
+        self,
+        conv: Conversation,
+        call_id: str,
+        name: str,
+        args: Any,
+        result: ToolResult,
+        recent: list[str],
+        raw_args: str | None = None,
+        elapsed: float = 0.0,
+    ) -> ToolResult:
+        recent.append(name + json.dumps(args, sort_keys=True, default=str) + str(result.is_error))
+        msg: dict[str, Any] = {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "name": name,
+            "content": result.output,
+            "is_error": result.is_error,
+            "args": args,
+            "elapsed": round(elapsed, 2),
+        }
+        if result.diff:
+            msg["diff"] = result.diff
+        if result.data:
+            msg["data"] = result.data
+        conv.add(msg)
+        await self.emit(
+            {
+                "type": "tool_result",
+                "id": call_id,
+                "name": name,
+                "output": result.output,
+                "is_error": result.is_error,
+                "diff": result.diff,
+                "data": result.data,
+                "elapsed": round(elapsed, 2),
+            }
+        )
+        return result
+
+    # --------------------------------------------------------------- subagents
+    async def _run_subagent(self, task: str, allow_changes: bool, parent_ctx: ToolContext) -> str:
+        parent_conv: Conversation = parent_ctx.services["conversation"]
+        parent_id = parent_ctx.services.get("parent_call_id")
+        allowed = [
+            t
+            for t in self.tools.values()
+            if t.name != "subagent"
+            and t.name != "todo_write"
+            and (allow_changes or t.kind == "read" or t.name == "load_skill")
+        ]
+
+        async def forward(ev: dict[str, Any]) -> None:
+            if ev["type"] in ("tool_call", "tool_result", "status"):
+                await self.emit({"type": "subagent", "parent": parent_id, "event": ev})
+
+        sub = Agent(
+            self.provider,
+            allowed,
+            self.cfg.model_copy(update={"max_steps": self.cfg.subagent_max_steps}),
+            AgentServices(memory=self.services.memory, skills=self.services.skills),
+            emit=forward,
+            ask_permission=self.ask_permission,
+            system_prompt=SYSTEM_PROMPT
+            + "\nYou are a subagent. Do the task you are given, then reply with a "
+            "concise summary of what you found or did (paths, facts, results). The summary is all the main "
+            "agent will see.",
+            is_subagent=True,
+        )
+        sub.cancel = self.cancel  # the stop button stops subagents too
+        conv = Conversation(
+            id=parent_conv.id + "-sub",
+            workdir=parent_conv.workdir,
+            mode=parent_conv.mode if allow_changes else "readonly",
+            project_id=parent_conv.project_id,
+        )
+        answer = await sub.run(conv, task)
+        steps = sum(1 for m in conv.messages if m["role"] == "assistant")
+        return f"Subagent finished in {steps} steps.\n\n{answer or '(no summary returned)'}"
+
+
+def estimate_messages_tokens(messages: list[dict[str, Any]]) -> int:
+    return rough_tokens(messages)
