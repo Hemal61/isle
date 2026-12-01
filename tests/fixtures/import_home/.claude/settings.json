@@ -1,0 +1,6 @@
+{
+  "permissions": {"allow": []},
+  "mcpServers": {
+    "legacy-sse": {"type": "sse", "url": "https://legacy.example/sse"}
+  }
+}

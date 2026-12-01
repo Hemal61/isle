@@ -54,6 +54,11 @@ class Tool:
     parameters: dict[str, Any]  # JSON schema (type: object)
     kind: Kind
     run: Runner
+    remote: bool = False  # talks to a server on the internet (remote MCP)
+    destructive: bool = False  # always ask, whatever the mode (e.g. MCP destructiveHint)
+    # Per-tool setting for MCP tools: "ask" always asks, "allow" skips asking (destructive
+    # calls still ask), "default" follows the chat's permission mode.
+    policy: Literal["default", "ask", "allow"] = "default"
 
     def schema(self) -> dict[str, Any]:
         return {

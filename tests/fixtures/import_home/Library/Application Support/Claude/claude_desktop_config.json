@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/test/Documents"]
+    },
+    "weather": {
+      "command": "uvx",
+      "args": ["weather-mcp"],
+      "env": {"WEATHER_API_KEY": "fake-secret-123"}
+    }
+  },
+  "globalShortcut": ""
+}

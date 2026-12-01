@@ -12,9 +12,21 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid !== null && kid !== undefined) n.append(kid.nodeType ? kid : String(kid));
   return n;
 };
+/* The launcher opens this page with a one-time token in the URL fragment (#t=...).
+   Browsers never send fragments to servers; we keep it for this tab only and remove it from the URL. */
+const TOKEN = (() => {
+  const m = location.hash.match(/^#t=([A-Za-z0-9_-]+)/);
+  if (m) {
+    try { sessionStorage.setItem("iclaude-token", m[1]); } catch {}
+    history.replaceState(null, "", location.pathname);
+    return m[1];
+  }
+  try { return sessionStorage.getItem("iclaude-token") || ""; } catch { return ""; }
+})();
+const authHeaders = (extra = {}) => ({ "X-iClaude-Token": TOKEN, ...extra });
 const api = async (path, opts = {}) => {
   const r = await fetch(path, {
-    headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
+    headers: authHeaders(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
     ...opts,
     body: opts.body && !(opts.body instanceof FormData) ? JSON.stringify(opts.body) : opts.body,
   });
@@ -176,7 +188,7 @@ async function send(text) {
 
   try {
     const resp = await fetch(`/api/chats/${S.chat.id}/send`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, attachments }),
+      method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ text, attachments }),
     });
     if (!resp.ok) throw new Error((await resp.json()).detail || resp.statusText);
     const reader = resp.body.getReader();
@@ -391,7 +403,7 @@ function collectSelect() {
 }
 async function artifactContent(a) {
   if (a.content !== undefined) return a.content;
-  const r = await fetch(`/api/chats/${S.chat.id}/file?path=${encodeURIComponent(a.path)}`);
+  const r = await fetch(`/api/chats/${S.chat.id}/file?path=${encodeURIComponent(a.path)}`, { headers: authHeaders() });
   return r.ok ? r.text() : `(could not read ${a.path})`;
 }
 async function showArtifact() {
@@ -465,7 +477,9 @@ async function openSettings() {
     el("h3", {}, "Skills"),
     el("div", { class: "small" }, status.skills.length ? status.skills.map((s) => `• ${s.name}: ${s.description}`).join("\n") : "No skills yet. Add .md files to the skills folder in your data folder."),
     el("h3", {}, "MCP servers"),
-    el("div", { class: "small" }, status.mcp.length ? status.mcp.map((m) => `• ${m.name}: ${m.error ? "error: " + m.error : m.tools.join(", ")}`).join("\n") : "None configured. Add them under mcp_servers below."),
+    el("div", { class: "row" },
+      el("span", { class: "small" }, status.mcp.length ? `${status.mcp.filter((m) => m.status === "connected").length} of ${status.mcp.length} connected.` : "None yet."),
+      el("button", { onclick: openMCP }, "Manage MCP servers")),
     el("h3", {}, "Configuration (model, permissions, MCP, update sources)"), cfg,
     el("button", { class: "primary", onclick: async () => {
       try { await api("/api/settings", { method: "PUT", body: JSON.parse(cfg.value) }); msg.textContent = "Settings saved."; pollStatus(); }
@@ -506,6 +520,225 @@ async function openUpdates() {
   } }, "Check for Claude updates now");
   modal("Claude updates", el("div", { class: "row" }, btn), msg, list);
   render();
+}
+/* ---------------------------------------------------------------- MCP servers */
+const MCP_STATUS = { off: "Off", connecting: "Connecting…", connected: "Connected", needs_auth: "Needs sign-in", error: "Error" };
+async function openMCP() {
+  const list = el("div", { class: "mcp-list" });
+  const msg = el("div", { class: "small muted", role: "status" });
+  const say = (t) => { msg.textContent = t; };
+  const act = async (fn, done) => { try { const r = await fn(); if (r && r.servers) renderList(r.servers); if (done) say(done); } catch (e) { say(e.message); } };
+  let lastJSON = "";
+
+  function serverCard(s) {
+    const toggle = el("input", { type: "checkbox", "aria-label": `Turn ${s.name} on or off` });
+    toggle.checked = s.enabled;
+    toggle.onchange = () => {
+      if (toggle.checked && !s.approved) {
+        const what = s.remote ? `connect to this address on the internet:\n\n${s.target}` : `run this program on your Mac:\n\n${s.target}`;
+        if (!confirm(`Turn on ${s.name}? iClaude will ${what}\n\nOnly turn it on if you trust where it came from.`)) { toggle.checked = false; return; }
+      }
+      act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/enabled`, { method: "POST", body: { enabled: toggle.checked } }));
+    };
+    const buttons = [];
+    if (s.remote && s.enabled && s.status === "needs_auth")
+      buttons.push(el("button", { class: "primary", onclick: () => signIn(s) }, "Sign in"));
+    if (s.signed_in) buttons.push(el("button", { onclick: () => act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/signout`, { method: "POST" }), `Signed out of ${s.name}.`) }, "Sign out"));
+    if (s.enabled && s.status !== "connecting") buttons.push(el("button", { onclick: () => act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/reconnect`, { method: "POST" })) }, "Reconnect"));
+    buttons.push(el("button", { onclick: () => editServer(s) }, "Edit"));
+    buttons.push(el("button", { class: "danger", onclick: () => {
+      if (confirm(`Remove ${s.name}? Its sign-in is deleted too.`)) act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}`, { method: "DELETE" }), `Removed ${s.name}.`);
+    } }, "Remove"));
+    const status = s.enabled ? s.status : "off";
+    return el("div", { class: "card mcp-card" },
+      el("div", { class: "mcp-top" },
+        el("span", { class: "dot " + status, title: MCP_STATUS[status] }),
+        el("h3", {}, s.name),
+        s.remote ? el("span", { class: "badge net", title: "This server is on the internet" }, "🌐 uses internet") : el("span", { class: "badge local" }, "local"),
+        el("span", { class: "small muted" }, MCP_STATUS[status] + (status === "connected" ? ` · ${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}` : "")),
+        el("span", { class: "spacer" }),
+        el("label", { class: "switch" }, toggle, s.enabled ? "On" : "Off")),
+      el("div", { class: "mcp-target" }, s.target),
+      s.status === "error" && s.enabled ? el("div", { class: "mcp-err" }, s.error) : null,
+      s.status === "needs_auth" && s.enabled ? el("div", { class: "mcp-auth" }, "This server needs you to sign in.") : null,
+      Object.keys(s.flagged || {}).length ? el("div", { class: "mcp-auth" },
+        `⚠ ${Object.keys(s.flagged).length} tool(s) are new or changed since you approved this server, so they are off: ${Object.entries(s.flagged).map(([t, why]) => `${t} (${why})`).join(", ")}. `,
+        el("button", { onclick: () => { if (confirm(`Accept ${s.name}'s tools as they are now? Only do this if you expected the change.`)) act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/approve-tools`, { method: "POST" }), "Tools approved."); } }, "Review done: approve changes")) : null,
+      s.tool_details && s.tool_details.length ? el("details", { class: "mcp-tools" },
+        el("summary", {}, `${s.tool_details.length} tool${s.tool_details.length === 1 ? "" : "s"}: choose Ask, Allow or Off`),
+        el("ul", {}, s.tool_details.map((t) => {
+          const sel = el("select", { "aria-label": `Setting for ${t.name}`, onchange: () => act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/tools/${encodeURIComponent(t.name)}`, { method: "POST", body: { policy: sel.value } })) },
+            el("option", { value: "default" }, `Default (${s.remote ? (t.read_only ? "allow: read-only" : "ask") : "chat's mode"})`),
+            el("option", { value: "ask" }, "Always ask"), el("option", { value: "allow" }, "Allow"), el("option", { value: "off" }, "Off"));
+          sel.value = t.policy;
+          return el("li", { title: t.description }, el("span", { class: "row" }, sel, " ", t.name, t.read_only ? el("span", { class: "badge" }, "read-only") : null, t.flagged ? el("span", { class: "badge net" }, t.flagged) : null));
+        }))) : null,
+      el("div", { class: "row" }, buttons));
+  }
+  function reviewBox(pending) {
+    const checks = [];
+    const rows = pending.map((s) => {
+      const c = el("input", { type: "checkbox", value: s.name, "aria-label": `Turn on ${s.name}` });
+      checks.push(c);
+      return el("label", { class: "card import-item" }, c, el("div", {},
+        el("div", { class: "mcp-top" }, el("b", {}, s.name),
+          s.remote ? el("span", { class: "badge net" }, "🌐 uses internet") : el("span", { class: "badge local" }, "runs on this Mac")),
+        el("div", { class: "mcp-target" }, (s.remote ? "Connects to: " : "Runs: ") + s.target),
+        s.entry.env && Object.keys(s.entry.env).length ? el("div", { class: "small muted" }, "Environment: " + Object.entries(s.entry.env).map(([k, v]) => `${k}=${v}`).join("  ")) : null,
+        s.entry.cwd ? el("div", { class: "small muted" }, "In folder: " + s.entry.cwd) : null));
+    });
+    return el("div", { class: "card" },
+      el("h3", {}, `Review and turn on (${pending.length})`),
+      el("div", { class: "small muted" }, "These servers were added but have never run. Check each command or address, tick the ones you trust, then turn them on."),
+      ...rows,
+      el("div", { class: "row" }, el("button", { class: "primary", onclick: () => {
+        const names = checks.filter((c) => c.checked).map((c) => c.value);
+        if (!names.length) { say("Tick the servers you want to turn on first."); return; }
+        act(() => api("/api/mcp/turn-on", { method: "POST", body: { names } }), `Turned on ${names.join(", ")}.`);
+      } }, "Turn on selected")));
+  }
+  function renderList(servers) {
+    const j = JSON.stringify(servers);
+    if (j === lastJSON) return;
+    lastJSON = j;
+    list.innerHTML = "";
+    if (!servers.length) list.append(el("div", { class: "muted small" }, "No MCP servers yet. Add one below."));
+    const pending = servers.filter((s) => !s.enabled && !s.approved);
+    if (pending.length) list.append(reviewBox(pending));
+    for (const s of servers.filter((x) => x.enabled || x.approved)) list.append(serverCard(s));
+  }
+  async function refresh() { try { renderList((await api("/api/mcp")).servers); } catch {} }
+
+  async function signIn(s, extra) {
+    say(`Starting sign-in for ${s.name}…`);
+    try {
+      const r = await api(`/api/mcp/servers/${encodeURIComponent(s.name)}/signin`, { method: "POST", body: extra || {} });
+      if (r.needs_client_id) {
+        const id = prompt(`${r.message}\n\nClient ID for ${s.name}:`);
+        if (!id) { say("Sign-in cancelled."); return; }
+        const secret = prompt("Client secret (leave empty if the service didn't give you one):") || "";
+        return signIn(s, { client_id: id, client_secret: secret });
+      }
+      const scopes = r.scopes.length ? r.scopes.join(", ") : "(the server didn't say)";
+      if (!confirm(`Sign in to ${s.name}?\n\nYour browser will open ${r.host}.\nAccess requested: ${scopes}\n\nThe token is kept in your Keychain and only sent to ${s.name}.`)) { say("Sign-in cancelled."); return; }
+      await api("/api/mcp/signin/open", { method: "POST", body: { state: r.state } });
+      say(`Finish signing in to ${s.name} in your browser, then come back here.`);
+    } catch (e) { say(e.message); }
+  }
+
+  function editServer(s) {
+    const name = el("input", { type: "text", value: s.name, "aria-label": "Server name" });
+    const ta = el("textarea", { spellcheck: "false", "aria-label": "Server settings as JSON" });
+    ta.value = JSON.stringify(s.entry, null, 2);
+    const emsg = el("div", { class: "small muted" }, "Hidden values (••••••) stay in your Keychain unless you type a new one. Changing the command or address turns the server off for a fresh review.");
+    modal(`Edit ${s.name}`,
+      el("div", { class: "form-grid" }, el("label", {}, "Name"), name), ta,
+      el("div", { class: "row" },
+        el("button", { class: "primary", onclick: async () => {
+          let entry; try { entry = JSON.parse(ta.value); } catch (e) { emsg.textContent = "That isn't valid JSON: " + e.message; return; }
+          try { await api(`/api/mcp/servers/${encodeURIComponent(s.name)}`, { method: "PUT", body: { entry, name: name.value.trim() } }); openMCP(); }
+          catch (e) { emsg.textContent = e.message; }
+        } }, "Save"),
+        el("button", { onclick: openMCP }, "Back")),
+      emsg);
+  }
+
+  /* --- add: paste JSON, simple form, import */
+  const pane = el("div", { class: "mcp-pane" });
+  const tabs = el("div", { class: "mcp-tabs" });
+  const views = {
+    paste() {
+      const ta = el("textarea", { spellcheck: "false", placeholder: '{\n  "mcpServers": {\n    "fetch": { "command": "uvx", "args": ["mcp-server-fetch"] }\n  }\n}', "aria-label": "MCP JSON" });
+      const name = el("input", { type: "text", placeholder: "only needed for a single entry without a name" });
+      return [el("div", { class: "small muted" }, "Paste the JSON from any app's or server's docs: a whole mcpServers block, or one server."),
+        ta, el("div", { class: "form-grid" }, el("label", {}, "Name (optional)"), name),
+        el("div", { class: "row" }, el("button", { class: "primary", onclick: () => addFrom({ text: ta.value, name: name.value }, () => { ta.value = ""; }) }, "Add"))];
+    },
+    form() {
+      let kind = "local";
+      const name = el("input", { type: "text", placeholder: "e.g. fetch" });
+      const command = el("input", { type: "text", placeholder: "e.g. uvx or npx" });
+      const args = el("textarea", { class: "short", spellcheck: "false", placeholder: "One argument per line, e.g.\nmcp-server-fetch" });
+      const env = el("textarea", { class: "short", spellcheck: "false", placeholder: "KEY=value, one per line" });
+      const url = el("input", { type: "text", placeholder: "https://example.com/mcp" });
+      const hname = el("input", { type: "text", placeholder: "e.g. Authorization (optional)" });
+      const hval = el("input", { type: "password", placeholder: "e.g. Bearer <your key> (optional)" });
+      const grid = el("div", { class: "form-grid" });
+      const kindSel = el("select", { "aria-label": "Server kind", onchange: () => { kind = kindSel.value; draw(); } },
+        el("option", { value: "local" }, "Local (runs on this Mac)"), el("option", { value: "remote" }, "Remote (uses the internet)"));
+      const draw = () => {
+        grid.innerHTML = "";
+        grid.append(el("label", {}, "Kind"), kindSel, el("label", {}, "Name"), name);
+        if (kind === "local") grid.append(el("label", {}, "Command"), command, el("label", {}, "Arguments"), args, el("label", {}, "Environment"), env);
+        else grid.append(el("label", {}, "URL"), url, el("label", {}, "Header name"), hname, el("label", {}, "Header value"), hval);
+      };
+      draw();
+      const lines = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean);
+      return [grid, el("div", { class: "row" }, el("button", { class: "primary", onclick: () => {
+        let entry;
+        if (kind === "local") {
+          const e = {}; for (const l of lines(env.value)) { const i = l.indexOf("="); if (i > 0) e[l.slice(0, i).trim()] = l.slice(i + 1); }
+          entry = { command: command.value.trim(), args: lines(args.value), env: e };
+        } else {
+          entry = { url: url.value.trim(), headers: hname.value.trim() ? { [hname.value.trim()]: hval.value } : {} };
+        }
+        addFrom({ name: name.value, entry }, () => { name.value = command.value = args.value = env.value = url.value = hname.value = hval.value = ""; });
+      } }, "Add server")),
+      el("div", { class: "small muted" }, "New servers are added switched off. You review and turn them on above.")];
+    },
+    import() {
+      const box = el("div", { class: "mcp-list" });
+      const btn = el("button", { class: "primary", onclick: async () => {
+        btn.disabled = true; box.innerHTML = ""; box.append(el("div", { class: "muted small" }, "Reading other apps' MCP settings…"));
+        try {
+          const r = await api("/api/mcp/import/scan", { method: "POST" });
+          box.innerHTML = "";
+          if (!r.found.length) box.append(el("div", { class: "muted small" }, "No MCP servers found in Claude Desktop, Claude Code, Cursor, Windsurf, VS Code or LM Studio."));
+          const checks = [];
+          for (const f of r.found) {
+            const c = el("input", { type: "checkbox", value: f.id, "aria-label": `Import ${f.name}` });
+            if (f.exists) c.disabled = true; else checks.push(c);
+            box.append(el("label", { class: "card import-item" }, c,
+              el("div", {},
+                el("div", { class: "mcp-top" }, el("b", {}, f.name),
+                  f.remote ? el("span", { class: "badge net" }, "🌐 uses internet") : el("span", { class: "badge local" }, "local"),
+                  el("span", { class: "badge" }, f.app),
+                  f.exists ? el("span", { class: "small muted" }, "already added: skipped") : null),
+                el("div", { class: "mcp-target" }, f.entry.url || [f.entry.command, ...(f.entry.args || [])].join(" ")),
+                el("div", { class: "small muted" }, f.source))));
+          }
+          for (const p of r.problems) box.append(el("div", { class: "small muted" }, "⚠ " + p));
+          if (checks.length) box.append(el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+            const ids = checks.filter((c) => c.checked).map((c) => c.value);
+            if (!ids.length) { say("Tick the servers you want first."); return; }
+            await act(async () => { const res = await api("/api/mcp/import", { method: "POST", body: { ids } }); say(`Added ${res.added.length}` + (res.skipped.length ? `, skipped ${res.skipped.length} with a name you already have` : "") + ". They are off until you review and turn them on above."); return res; });
+            btn.click();
+          } }, "Add ticked servers")));
+        } catch (e) { box.innerHTML = ""; say(e.message); }
+        btn.disabled = false;
+      } }, "Look for MCP servers in my other apps");
+      return [el("div", { class: "small muted" }, "Reads the MCP settings of Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and LM Studio on this Mac, only when you click. Nothing is added until you tick it, and existing names are never overwritten."), el("div", { class: "row" }, btn), box];
+    },
+  };
+  const labels = { paste: "Paste JSON", form: "Simple form", import: "Import from other apps" };
+  const show = (k) => { pane.innerHTML = ""; pane.append(...views[k]()); tabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.k === k)); };
+  for (const k of Object.keys(labels)) tabs.append(el("button", { class: "tab", "data-k": k, onclick: () => show(k) }, labels[k]));
+  async function addFrom(body, clear) {
+    try {
+      const r = await api("/api/mcp/servers", { method: "POST", body });
+      renderList(r.servers);
+      say((r.added.length ? `Added ${r.added.join(", ")}. It is off until you review and turn it on above.` : "Nothing added.") + (r.skipped.length ? ` Skipped ${r.skipped.join(", ")}: that name already exists.` : ""));
+      if (r.added.length && clear) clear();
+    } catch (e) { say(e.message); }
+  }
+
+  modal("MCP servers",
+    el("div", { class: "small muted" }, "MCP servers give iClaude more tools. Local ones run on this Mac; remote ones (🌐) use the internet. Every new server starts off until you review it. Secrets are kept in your Keychain."),
+    list, msg,
+    el("div", { class: "mcp-add" }, el("h3", {}, "Add a server"), tabs, pane));
+  show("paste");
+  await refresh();
+  const timer = setInterval(() => { if (!$("#modal").open || !document.contains(list)) { clearInterval(timer); return; } refresh(); }, 2000);
 }
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
@@ -585,6 +818,7 @@ function bind() {
   $("#show-sidebar").onclick = () => $("#app").classList.remove("no-sidebar");
   $("#open-settings").onclick = openSettings;
   $("#open-updates").onclick = openUpdates;
+  $("#open-mcp").onclick = openMCP;
   $("#modal-close").onclick = () => $("#modal").close();
   $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
   document.querySelectorAll(".chip").forEach((c) => (c.onclick = () => send(c.textContent)));
@@ -601,6 +835,11 @@ function bind() {
 
 (async function init() {
   try { const t = localStorage.getItem("iclaude-theme"); if (t) setTheme(t); } catch {}
+  try { await api("/api/session", { method: "POST" }); } // sets a same-site cookie for previews
+  catch {
+    document.body.innerHTML = '<p class="pad">This page needs to be opened from the iClaude app icon. (It protects iClaude from other web pages.)</p>';
+    return;
+  }
   bind();
   pollStatus();
   setInterval(pollStatus, 2000);

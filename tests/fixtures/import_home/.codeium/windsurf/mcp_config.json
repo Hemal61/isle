@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "docs": {"serverUrl": "https://docs.example/sse"},
+    "old-tool": {"command": "old-tool-mcp", "disabled": true}
+  }
+}

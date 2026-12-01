@@ -37,7 +37,10 @@ Browser UI (web/)  ──HTTP + streaming──▶  FastAPI server (server.py, r
 | `src/iclaude/agent/context.py` | Token counting and compaction. |
 | `src/iclaude/tools/` | The built-in tools. |
 | `src/iclaude/permissions.py` | The ask, auto and read-only modes. Destructive actions always ask. |
-| `src/iclaude/mcp_client.py` | Connects MCP servers. |
+| `src/iclaude/mcp_client.py` | Connects MCP servers (stdio, Streamable HTTP, HTTP+SSE). |
+| `src/iclaude/mcp_auth.py` | Sign-in for remote MCP servers (OAuth 2.1 + PKCE). |
+| `src/iclaude/mcp_import.py` | Reads other apps' MCP configs; `uv run python -m iclaude.mcp_import` imports them all (off). |
+| `src/iclaude/secrets_store.py` | Keeps secrets in the macOS Keychain. |
 | `src/iclaude/updates.py` | The "Check Claude updates" button. |
 | `src/iclaude/evals.py` | The 20-task eval set. |
 | `web/` | The UI. Plain HTML, CSS and JS, with libraries vendored in `web/vendor/`. |
@@ -47,7 +50,7 @@ Browser UI (web/)  ──HTTP + streaming──▶  FastAPI server (server.py, r
 
 Everything you create lives in `~/Library/Application Support/iClaude/`, never in this folder:
 
-- `config.json` holds the model, permissions, MCP servers and update sources. You can also edit it under **Settings & memory**.
+- `config.json` holds the model, permissions, MCP servers and update sources. You can also edit it under **Settings & memory**. It never holds secrets: those are in your Keychain.
 - `chats.db` holds every chat.
 - `memory/` has `global.md` plus one file per project.
 - `skills/` is for your own skills: a `name.md` file, or `name/SKILL.md` with a `name:` and `description:` header.
@@ -64,13 +67,37 @@ Open **Settings & memory** and change `model`, for example to use Ollama:
 
 Set `manage` to `false` when another app runs the server.
 
-## Adding MCP tools
+## Adding MCP servers (more tools)
 
-Add entries under `mcp_servers` in the settings:
+Open **🔌 MCP servers** in the sidebar. There are three ways to add a server:
+
+- **Paste JSON**: paste the config from any app's or server's docs. A whole `mcpServers` block, VS Code's `servers` block, or a single server all work.
+- **Simple form**: Local (command, arguments, environment) or Remote (URL plus an optional header such as `Authorization`).
+- **Import from other apps**: reads the MCP settings of Claude Desktop, Claude Code (`~/.claude.json`, including per-project servers, and `~/.claude/settings.json`), Cursor (`~/.cursor/mcp.json`), Windsurf (`~/.codeium/windsurf/mcp_config.json`), VS Code (`~/Library/Application Support/Code/User/mcp.json`) and LM Studio (`~/.lmstudio/mcp.json`). It only reads them when you click, and you tick what to add. Names you already have are skipped, never overwritten.
+
+The format is the one other apps use, saved in `config.json` under `mcpServers` (the old `mcp_servers` key is still read):
 
 ```json
-"mcp_servers": {"time": {"command": "uvx", "args": ["mcp-server-time"]}}
+"mcpServers": {
+  "time":   {"command": "uvx", "args": ["mcp-server-time"]},
+  "github": {"type": "http", "url": "https://api.githubcopilot.com/mcp/"}
+}
 ```
+
+Local servers run on this Mac over stdio. Remote servers use the internet, over Streamable HTTP, or the older HTTP+SSE when the server only speaks that. Each server's tools appear to the model as `<server>__<tool>`.
+
+### Safety
+
+- **Everything new starts off.** A new server never runs or connects until you've seen its exact command or URL under **Review and turn on** and turned it on.
+- **Secrets live in your macOS Keychain** (service "iClaude"), not in files. That covers API keys, tokens, passwords and `Authorization` headers. `config.json` and backups only hold a `keychain:` reference, and the settings screens show `••••••`. Secrets are written through `security -i` on stdin, so they never appear in the process list.
+- **Sign-in (OAuth)** follows the MCP authorization spec: PKCE (S256), a checked random `state`, the `resource` parameter, and a loopback redirect to `http://127.0.0.1:8770/oauth/callback`. Before your browser opens, iClaude shows you the site and the access it asks for. Tokens are kept in the Keychain, refreshed automatically, and only ever sent to the server they were issued for. **Sign out** deletes them.
+- **https only** for remote servers and sign-in servers, except addresses on this Mac.
+- **Per-tool control:** each tool can be set to Always ask, Allow or Off. Remote tools ask by default unless they're marked read-only. Remote results are marked as untrusted for the model, cut at 40,000 characters, and time out after 120 s.
+- **Tool pinning:** when you approve a server, iClaude remembers a fingerprint of each tool's name, description and inputs. If a tool changes or a new one appears later, it's switched off and flagged until you review it. This protects against tool poisoning and "rug pulls".
+- **Minimal environment:** local servers get only `PATH`, `HOME` and their own `env`, not your whole shell environment.
+- **The local web server** listens on 127.0.0.1 only. It checks the `Host` and `Origin` of every request, which blocks DNS rebinding and other websites, and the API needs a random token created at each launch. Only the window iClaude opens gets that token.
+
+The Keychain keeps secrets out of files, backups and logs. It can't protect them from malware that is already running as your user.
 
 ## Measuring a model
 

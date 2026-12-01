@@ -70,6 +70,10 @@ def classify(tool: Tool, args: dict[str, Any], ctx: ToolContext) -> tuple[bool, 
     """Return (destructive, outside_folder) for one call."""
     if tool.kind in ("read", "meta"):
         return False, False
+    if tool.remote or tool.destructive:
+        # Remote MCP tools send data off this Mac, so even auto mode asks (you can pick
+        # "always allow" for the chat). A tool that says it is destructive always asks.
+        return tool.destructive, tool.remote
     if tool.name in ("write_file", "edit_file"):
         p = ctx.resolve(str(args.get("path", "")))
         outside = not ctx.inside(p)
@@ -87,6 +91,10 @@ def classify(tool: Tool, args: dict[str, Any], ctx: ToolContext) -> tuple[bool, 
 
 
 def check(mode: str, tool: Tool, args: dict[str, Any], ctx: ToolContext) -> Verdict:
+    if tool.policy == "ask":
+        if mode == "readonly" and tool.kind not in ("read", "meta"):
+            return Verdict("deny", "This chat is read-only. Switch the mode to allow changes.")
+        return Verdict("ask", "You set this tool to always ask.", tool.destructive)
     if tool.kind in ("read", "meta"):
         return Verdict("allow", "read-only tool")
     destructive, outside = classify(tool, args, ctx)
@@ -94,8 +102,12 @@ def check(mode: str, tool: Tool, args: dict[str, Any], ctx: ToolContext) -> Verd
         return Verdict("deny", "This chat is read-only. Switch the mode to allow changes.", destructive)
     if destructive:
         return Verdict("ask", "Destructive action: always asks.", True)
+    if tool.policy == "allow":
+        return Verdict("allow", "You allowed this tool.")
     if mode == "auto" and not outside:
         return Verdict("allow", "auto-approved inside the working folder")
+    if tool.remote:
+        return Verdict("ask", "Remote MCP tool: it sends data to a server on the internet.")
     if outside:
         return Verdict("ask", "Touches files outside the working folder.")
     return Verdict("ask", "Ask mode: every write or command needs approval.")

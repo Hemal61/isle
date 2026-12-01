@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import pytest
+from conftest import TEST_HOSTS, make_test_client
 from fastapi.testclient import TestClient
 
 from iclaude.config import Paths, Settings
@@ -21,7 +22,7 @@ def make_client(paths: Paths):
         settings = Settings()
         settings.agent.sandbox = False
         rt = Runtime(paths, settings, provider=FakeProvider(script), manage_model=False)
-        return TestClient(create_app(rt)), rt
+        return make_test_client(create_app(rt, allowed_hosts=TEST_HOSTS)), rt
 
     return make
 

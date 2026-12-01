@@ -9,16 +9,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from .agent import Agent, AgentServices, Conversation
-from .config import Paths, Settings, save_settings
-from .mcp_client import MCPManager
+from .config import MCPServerConfig, Paths, Settings, save_settings
+from .mcp_auth import OAuthManager, PendingSignIn, TokenStore
+from .mcp_client import MCPManager, default_client
+from .mcp_import import Found, for_adding, unmask
+from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
 from .providers import OpenAICompatProvider, Provider
+from .secrets_store import SecretStore, default_store
 from .skills import SkillLibrary
 from .storage import Chat, Memory, Store
 from .tools import BUILTIN_TOOLS, Tool
 
 APP_DIR = Path(__file__).resolve().parents[2]
+
+
+def discovery_client() -> httpx.AsyncClient:
+    """For sign-in discovery and token calls (public metadata may redirect; tokens are POSTed)."""
+    return default_client()
+
+
 BUNDLED_SKILLS = APP_DIR / "skills"
 
 
@@ -35,14 +48,30 @@ class Run:
 
 class Runtime:
     def __init__(
-        self, paths: Paths, settings: Settings, provider: Provider | None = None, manage_model: bool = True
+        self,
+        paths: Paths,
+        settings: Settings,
+        provider: Provider | None = None,
+        manage_model: bool = True,
+        secrets: SecretStore | None = None,
     ) -> None:
         self.paths = paths
         self.settings = settings
         self.store = Store(paths)
         self.memory = Memory(paths)
         self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS)
-        self.mcp = MCPManager(settings.mcp_servers)
+        self.secrets = secrets if secrets is not None else default_store()
+        self.oauth = OAuthManager(
+            TokenStore(self.secrets), discovery_client, f"http://127.0.0.1:{settings.port}/oauth/callback"
+        )
+        self.mcp = MCPManager(
+            settings.mcp_servers,
+            oauth=self.oauth,
+            resolve=lambda c: resolve(self.secrets, c),
+            save_pins=self._save_pins,
+        )
+        self.mcp_scan: dict[str, Found] = {}  # last "Import from other apps" scan
+        self._mcp_task: asyncio.Task[None] | None = None
         self.model = ModelManager(settings.model, paths.logs)
         self.manage_model = manage_model
         self._fixed_provider = provider
@@ -54,7 +83,8 @@ class Runtime:
     async def startup(self) -> None:
         self.store.backup(self.settings.backup_keep)
         self._backup_task = asyncio.create_task(self._backup_every(30 * 60))
-        await self.mcp.start_all()
+        # MCP servers connect in the background so a slow one never holds up the app.
+        self._mcp_task = asyncio.create_task(self.mcp.start_all())
         if self.manage_model:
             await self.model.start()
         elif self._fixed_provider is not None:
@@ -67,6 +97,8 @@ class Runtime:
             self._backup_task.cancel()
         with contextlib.suppress(Exception):
             self.store.backup(self.settings.backup_keep)
+        if self._mcp_task and not self._mcp_task.done():
+            self._mcp_task.cancel()
         await self.mcp.stop_all()
         if self.manage_model:
             await self.model.stop()
@@ -78,6 +110,9 @@ class Runtime:
                 self.store.backup(self.settings.backup_keep)
 
     async def apply_settings(self, new: Settings) -> None:
+        new.mcp_servers = {n: self._secure(n, c) for n, c in new.mcp_servers.items()}
+        for gone in set(self.settings.mcp_servers) - set(new.mcp_servers):
+            forget(self.secrets, gone, self.settings.mcp_servers[gone])
         model_changed = new.model != self.settings.model
         mcp_changed = new.mcp_servers != self.settings.mcp_servers
         self.settings = new
@@ -90,9 +125,128 @@ class Runtime:
             if self.manage_model:
                 await self.model.start()
         if mcp_changed:
-            await self.mcp.stop_all()
-            self.mcp = MCPManager(new.mcp_servers)
-            await self.mcp.start_all()
+            await self.mcp.apply(new.mcp_servers)
+
+    # ------------------------------------------------------------- MCP servers
+    def _save_mcp(self, servers: dict[str, MCPServerConfig]) -> None:
+        self.settings = self.settings.model_copy(update={"mcp_servers": servers})
+        save_settings(self.paths, self.settings)
+
+    def _save_pins(self, name: str, pins: dict[str, str]) -> None:
+        current = dict(self.settings.mcp_servers)
+        if name in current:
+            current[name] = current[name].model_copy(update={"pins": pins})
+            self._save_mcp(current)
+
+    def _secure(self, name: str, cfg: MCPServerConfig) -> MCPServerConfig:
+        """Move secrets into the Keychain before anything is written to disk."""
+        return externalize(self.secrets, name, cfg)
+
+    async def add_mcp_servers(self, servers: dict[str, MCPServerConfig]) -> dict[str, list[str]]:
+        """Add new servers, switched off until you review them. Never overwrites a name you have."""
+        current = dict(self.settings.mcp_servers)
+        added, skipped = [], []
+        for name, cfg in servers.items():
+            if name in current:
+                skipped.append(name)
+                continue
+            current[name] = self._secure(name, for_adding(cfg))
+            added.append(name)
+        if added:
+            self._save_mcp(current)
+            await self.mcp.apply(current)
+        return {"added": added, "skipped": skipped}
+
+    async def update_mcp_server(self, name: str, cfg: MCPServerConfig, new_name: str | None = None) -> None:
+        current = dict(self.settings.mcp_servers)
+        old = current.get(name)
+        if old is None:
+            raise KeyError(name)
+        cfg = unmask(cfg, old)
+        # keep iClaude's own safety fields; a changed command or URL needs a fresh review
+        same_target = cfg.connection_key() | {"enabled": None} == old.connection_key() | {"enabled": None}
+        keep = {"tool_policy": old.tool_policy, "pins": old.pins if same_target else None}
+        if not same_target:
+            keep |= {"approved": False, "enabled": False}
+        else:
+            keep |= {"approved": old.approved, "enabled": old.enabled}
+        cfg = cfg.model_copy(update=keep)
+        target = new_name or name
+        if target != name:
+            if target in current:
+                raise ValueError(f"There is already a server called '{target}'.")
+            cfg = rename(self.secrets, name, target, cfg)
+            current = {(target if k == name else k): v for k, v in current.items()}
+        cfg = self._secure(target, cfg)
+        current[target] = cfg
+        self._save_mcp(current)
+        await self.mcp.apply(current)
+
+    async def remove_mcp_server(self, name: str) -> None:
+        current = dict(self.settings.mcp_servers)
+        cfg = current.pop(name, None)
+        if cfg is None:
+            raise KeyError(name)
+        forget(self.secrets, name, cfg)
+        self.oauth.sign_out(name)
+        self._save_mcp(current)
+        await self.mcp.apply(current)
+
+    async def set_mcp_enabled(self, names: list[str], enabled: bool) -> None:
+        """Turning a server on is your approval of its command or URL."""
+        current = dict(self.settings.mcp_servers)
+        for name in names:
+            if name not in current:
+                raise KeyError(name)
+        for name in names:
+            update: dict[str, object] = {"enabled": enabled}
+            if enabled:
+                update["approved"] = True
+            current[name] = current[name].model_copy(update=update)
+        self._save_mcp(current)
+        await self.mcp.apply(current)
+
+    async def set_tool_policy(self, name: str, tool: str, policy: str) -> None:
+        current = dict(self.settings.mcp_servers)
+        if name not in current:
+            raise KeyError(name)
+        pol = dict(current[name].tool_policy)
+        if policy == "default":
+            pol.pop(tool, None)
+        elif policy in ("ask", "allow", "off"):
+            pol[tool] = policy  # type: ignore[assignment]
+        else:
+            raise ValueError("policy must be default, ask, allow or off")
+        current[name] = current[name].model_copy(update={"tool_policy": pol})
+        self._save_mcp(current)
+        await self.mcp.apply(current)
+
+    def approve_mcp_tools(self, name: str) -> None:
+        """Accept a server's tools as they are now (after a change was flagged)."""
+        if name not in self.mcp.states:
+            raise KeyError(name)
+        pins = self.mcp.approve_tools(name)
+        self._save_pins(name, pins)
+
+    async def mcp_sign_in(self, name: str, client_id: str = "", client_secret: str = "") -> PendingSignIn:
+        cfg = self.settings.mcp_servers.get(name)
+        if cfg is None or not cfg.remote:
+            raise KeyError(name)
+        st = self.mcp.states.get(name)
+        www = st.www_authenticate if st else ""
+        return await self.oauth.begin(name, cfg.url, www, client_id, client_secret)
+
+    async def mcp_sign_in_done(self, state: str, code: str) -> str:
+        name = await self.oauth.complete(state, code)
+        cfg = self.settings.mcp_servers.get(name)
+        if cfg is not None and cfg.enabled and name in self.mcp.states:
+            await self.mcp.connect(name)
+        return name
+
+    async def mcp_sign_out(self, name: str) -> None:
+        self.oauth.sign_out(name)
+        if name in self.mcp.states:
+            await self.mcp.connect(name)
 
     # ------------------------------------------------------------------- agents
     def tools(self) -> list[Tool]:

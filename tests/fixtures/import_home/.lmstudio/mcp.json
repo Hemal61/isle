@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "calculator": {"command": "python3", "args": ["-m", "calc_mcp"], "cwd": "/Users/test/tools"},
+    "broken": {"note": "no command or url"}
+  }
+}

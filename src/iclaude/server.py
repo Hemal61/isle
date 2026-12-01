@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
+import html
 import json
 import re
+import secrets
+import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
-from .config import Settings
+from .config import MCPServerConfig, Settings
+from .mcp_auth import AuthError, NeedsClientId
+from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .runtime import APP_DIR, Runtime
 from .storage import Chat
 from .updates import UpdateChecker, build_task
@@ -58,13 +65,69 @@ class MemoryBody(BaseModel):
     text: str
 
 
+class MCPAdd(BaseModel):
+    text: str = ""  # pasted JSON: a whole mcpServers block or one entry
+    name: str = ""  # name for a single unnamed entry, or for the form
+    entry: dict[str, Any] | None = None  # from the simple form
+
+
+class MCPEdit(BaseModel):
+    entry: dict[str, Any]
+    name: str | None = None  # rename
+
+
+class MCPToggle(BaseModel):
+    enabled: bool
+
+
+class MCPSignIn(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+
+
+class MCPImport(BaseModel):
+    ids: list[str]
+
+
+class MCPNames(BaseModel):
+    names: list[str]
+
+
+class MCPPolicy(BaseModel):
+    policy: str
+
+
+class MCPOpen(BaseModel):
+    state: str
+
+
+def masked_settings(settings: Settings) -> dict[str, Any]:
+    d = settings.model_dump(by_alias=True)
+    d["mcpServers"] = {n: masked(c) for n, c in settings.mcp_servers.items()}
+    return d
+
+
 def chat_json(rt: Runtime, chat: Chat) -> dict[str, Any]:
     d = chat.to_dict()
     d["running"] = chat.id in rt.runs
     return d
 
 
-def create_app(rt: Runtime) -> FastAPI:
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
+TOKEN_HEADER = "X-iClaude-Token"
+TOKEN_COOKIE = "iclaude_session"
+
+
+def _hostname(value: str) -> str:
+    v = value.strip().lower()
+    if v.startswith("["):
+        return v[: v.find("]") + 1]
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+def create_app(
+    rt: Runtime, api_token: str | None = None, allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await rt.startup()
@@ -74,6 +137,40 @@ def create_app(rt: Runtime) -> FastAPI:
     app = FastAPI(title="iClaude", version=__version__, lifespan=lifespan)
     app.state.rt = rt
     app.state.quit = None  # set by the launcher to a callable that stops the server
+    app.state.open_url = webbrowser.open  # sign-in pages open in your browser (tests replace this)
+    app.state.import_home = None  # where "Import from other apps" looks (None = your home folder)
+    app.state.api_token = api_token or secrets.token_urlsafe(32)
+    hosts = {h.lower() for h in allowed_hosts}
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Any) -> Response:
+        """Only this Mac's own iClaude page may use the API.
+
+        - Host must be a loopback name: stops DNS-rebinding attacks from web pages.
+        - Origin, when a browser sends one, must be this app: stops other sites' scripts.
+        - /api needs this launch's random token (header, or the cookie the page sets).
+        """
+        if _hostname(request.headers.get("host", "")) not in hosts:
+            return PlainTextResponse("Forbidden host", status_code=403)
+        origin = request.headers.get("origin")
+        if origin and (origin == "null" or _hostname(urlsplit(origin).netloc) not in hosts):
+            return PlainTextResponse("Forbidden origin", status_code=403)
+        if request.url.path.startswith("/api/"):
+            given = request.headers.get(TOKEN_HEADER) or request.cookies.get(TOKEN_COOKIE) or ""
+            if not secrets.compare_digest(given.encode(), app.state.api_token.encode()):
+                return JSONResponse({"detail": "Open iClaude from its app icon."}, status_code=401)
+        response: Response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        return response
+
+    @app.post("/api/session")
+    async def session(response: Response) -> dict[str, bool]:
+        """The page presents the launch token once; this cookie then covers iframes and links."""
+        response.set_cookie(TOKEN_COOKIE, app.state.api_token, httponly=True, samesite="strict", path="/")
+        return {"ok": True}
+
     updates = UpdateChecker(rt.paths, rt.settings.updates.sources)
 
     def get_chat(cid: str) -> Chat:
@@ -124,7 +221,7 @@ def create_app(rt: Runtime) -> FastAPI:
     # ------------------------------------------------------------- settings
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
-        return rt.settings.model_dump()
+        return masked_settings(rt.settings)  # env and header values are hidden
 
     @app.put("/api/settings")
     async def put_settings(body: dict[str, Any]) -> dict[str, Any]:
@@ -132,8 +229,161 @@ def create_app(rt: Runtime) -> FastAPI:
             new = Settings.model_validate(body)
         except Exception as e:
             raise HTTPException(400, str(e)) from e
+        old = rt.settings.mcp_servers
+        new.mcp_servers = {n: unmask(c, old.get(n)) for n, c in new.mcp_servers.items()}
         await rt.apply_settings(new)
-        return rt.settings.model_dump()
+        return masked_settings(rt.settings)
+
+    # ---------------------------------------------------------- MCP servers
+    def mcp_view() -> dict[str, Any]:
+        servers = []
+        for st in rt.mcp.status():
+            cfg = rt.settings.mcp_servers.get(st["name"])
+            servers.append({**st, "entry": masked(cfg) if cfg else {}})
+        return {"servers": servers}
+
+    def known(name: str) -> None:
+        if name not in rt.settings.mcp_servers:
+            raise HTTPException(404, f"No MCP server called '{name}'.")
+
+    @app.get("/api/mcp")
+    async def mcp_list() -> dict[str, Any]:
+        return mcp_view()
+
+    @app.post("/api/mcp/servers")
+    async def mcp_add(body: MCPAdd) -> dict[str, Any]:
+        try:
+            if body.entry is not None:
+                if not body.name.strip():
+                    raise ParseError("Give the server a name.")
+                servers = parse_servers({body.name.strip(): body.entry})
+            else:
+                servers = parse_servers(body.text, default_name=body.name.strip())
+        except ParseError as e:
+            raise HTTPException(400, str(e)) from e
+        result = await rt.add_mcp_servers(servers)
+        return {**result, **mcp_view()}
+
+    @app.put("/api/mcp/servers/{name}")
+    async def mcp_edit(name: str, body: MCPEdit) -> dict[str, Any]:
+        known(name)
+        try:
+            cfg = MCPServerConfig.model_validate(body.entry)
+            await rt.update_mcp_server(name, cfg, (body.name or "").strip() or None)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return mcp_view()
+
+    @app.delete("/api/mcp/servers/{name}")
+    async def mcp_remove(name: str) -> dict[str, Any]:
+        known(name)
+        await rt.remove_mcp_server(name)
+        return mcp_view()
+
+    @app.post("/api/mcp/servers/{name}/enabled")
+    async def mcp_toggle(name: str, body: MCPToggle) -> dict[str, Any]:
+        known(name)
+        await rt.set_mcp_enabled([name], body.enabled)
+        return mcp_view()
+
+    @app.post("/api/mcp/turn-on")
+    async def mcp_turn_on(body: MCPNames) -> dict[str, Any]:
+        """'Review and turn on': you have seen each command or URL in the list."""
+        for n in body.names:
+            known(n)
+        await rt.set_mcp_enabled(body.names, True)
+        return mcp_view()
+
+    @app.post("/api/mcp/servers/{name}/reconnect")
+    async def mcp_reconnect(name: str) -> dict[str, Any]:
+        known(name)
+        await rt.mcp.connect(name)
+        return mcp_view()
+
+    @app.post("/api/mcp/servers/{name}/tools/{tool}")
+    async def mcp_tool_policy(name: str, tool: str, body: MCPPolicy) -> dict[str, Any]:
+        known(name)
+        try:
+            await rt.set_tool_policy(name, tool, body.policy)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return mcp_view()
+
+    @app.post("/api/mcp/servers/{name}/approve-tools")
+    async def mcp_approve_tools(name: str) -> dict[str, Any]:
+        known(name)
+        rt.approve_mcp_tools(name)
+        return mcp_view()
+
+    @app.post("/api/mcp/servers/{name}/signin")
+    async def mcp_signin(name: str, body: MCPSignIn) -> dict[str, Any]:
+        """Step 1: discover and prepare. Returns the host and scopes for you to confirm."""
+        known(name)
+        try:
+            p = await rt.mcp_sign_in(name, body.client_id.strip(), body.client_secret.strip())
+        except NeedsClientId as e:
+            return {"needs_client_id": True, "message": str(e)}
+        except KeyError as e:
+            raise HTTPException(400, "Only remote servers have a sign-in.") from e
+        except Exception as e:
+            raise HTTPException(400, f"Sign-in could not start: {e}") from e
+        host = urlsplit(p.url).netloc
+        state = parse_qs(urlsplit(p.url).query).get("state", [""])[0]
+        return {"state": state, "host": host, "scopes": p.scopes.split() if p.scopes else []}
+
+    @app.post("/api/mcp/signin/open")
+    async def mcp_signin_open(body: MCPOpen) -> dict[str, Any]:
+        """Step 2, after you confirmed: open that sign-in page (only one this app prepared)."""
+        try:
+            url = rt.oauth.url_for(body.state)
+        except AuthError as e:
+            raise HTTPException(400, str(e)) from e
+        await asyncio.to_thread(app.state.open_url, url)
+        return {"url": url}
+
+    @app.post("/api/mcp/servers/{name}/signout")
+    async def mcp_signout(name: str) -> dict[str, Any]:
+        known(name)
+        await rt.mcp_sign_out(name)
+        return mcp_view()
+
+    @app.post("/api/mcp/import/scan")
+    async def mcp_import_scan() -> dict[str, Any]:
+        """Reads other apps' MCP files. Only called when you click Import."""
+        found, problems = await asyncio.to_thread(scan, app.state.import_home)
+        rt.mcp_scan = {f.id: f for f in found}
+        existing = set(rt.settings.mcp_servers)
+        return {"found": [f.to_json(existing) for f in found], "problems": problems}
+
+    @app.post("/api/mcp/import")
+    async def mcp_import(body: MCPImport) -> dict[str, Any]:
+        picked = [rt.mcp_scan[i] for i in body.ids if i in rt.mcp_scan]
+        servers: dict[str, MCPServerConfig] = {}
+        for f in picked:
+            servers.setdefault(f.name, f.cfg)
+        result = await rt.add_mcp_servers(servers)
+        return {**result, **mcp_view()}
+
+    @app.get("/oauth/callback", response_class=HTMLResponse)
+    async def oauth_callback(
+        state: str = "", code: str = "", error: str = "", error_description: str = ""
+    ) -> HTMLResponse:
+        def page(title: str, text: str, status: int = 200) -> HTMLResponse:
+            body = (
+                '<!doctype html><meta charset="utf-8"><title>iClaude sign-in</title>'
+                '<body style="background:#0b0d10;color:#f2f4f7;font:16px system-ui;padding:48px">'
+                f"<h2>{html.escape(title)}</h2><p>{html.escape(text)}</p></body>"
+            )
+            return HTMLResponse(body, status_code=status, headers={"Referrer-Policy": "no-referrer"})
+
+        if error:
+            rt.oauth.pending.pop(state, None)
+            return page("Sign-in was not completed", error_description or error, 400)
+        try:
+            name = await rt.mcp_sign_in_done(state, code)
+        except Exception as e:
+            return page("Sign-in failed", str(e), 400)
+        return page(f"Signed in to {name}", "You can close this tab and go back to iClaude.")
 
     # ------------------------------------------------------------- projects
     @app.get("/api/projects")

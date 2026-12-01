@@ -1,0 +1,11 @@
+{
+  "inputs": [{"type": "promptString", "id": "gh-token", "description": "GitHub token", "password": true}],
+  "servers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.example/mcp/",
+      "headers": {"Authorization": "Bearer ${input:gh-token}"}
+    },
+    "memory": {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"]}
+  }
+}

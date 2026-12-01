@@ -153,7 +153,14 @@ async def test_mcp_client_lists_and_calls_tools(workdir):
     )
     await mgr.start_all()
     try:
-        assert mgr.status() == [{"name": "echo", "tools": ["shout"], "error": ""}]
+        st = mgr.status()[0]
+        assert (st["name"], st["status"], st["tools"], st["error"], st["remote"]) == (
+            "echo",
+            "connected",
+            ["shout"],
+            "",
+            False,
+        )
         tool = mgr.tools()[0]
         assert tool.name == "echo__shout" and tool.kind == "read"
         r = await tool.run({"text": "hi"}, ToolContext(workdir=workdir))

@@ -8,9 +8,27 @@ import pytest
 from iclaude.agent import Agent, AgentServices, Conversation
 from iclaude.config import AgentConfig, Paths
 from iclaude.providers import FakeProvider
+from iclaude.secrets_store import MemoryStore
 from iclaude.skills import SkillLibrary
 from iclaude.storage import Memory, Store
 from iclaude.tools import BUILTIN_TOOLS
+
+
+@pytest.fixture(autouse=True)
+def no_real_keychain(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
+    """Tests never touch the real macOS Keychain."""
+    store = MemoryStore()
+    monkeypatch.setattr("iclaude.runtime.default_store", lambda: store)
+    return store
+
+
+TEST_HOSTS = ("127.0.0.1", "localhost", "testserver")
+
+
+def make_test_client(app: Any) -> Any:
+    from fastapi.testclient import TestClient
+
+    return TestClient(app, headers={"X-iClaude-Token": app.state.api_token})
 
 
 @pytest.fixture

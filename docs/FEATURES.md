@@ -16,7 +16,9 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 - Shell commands run in the chat's working folder, with timeouts, under a macOS sandbox that only allows writes inside that folder.
 - Permission modes: ask every time, auto-approve inside the folder, read-only. Destructive actions always ask.
 - Subagents: a fresh context for a focused task, read-only by default, returns a summary.
-- MCP client (stdio): tools from MCP servers in config appear as `<server>__<tool>`.
+- MCP client: local (stdio) and remote (Streamable HTTP, with fallback to HTTP+SSE) servers in the shared `mcpServers` format; tools appear as `<server>__<tool>`.
+- MCP servers screen: status (off, connecting, connected, needs sign-in, error), local / 🌐 internet badge, tool list, on/off, sign in / sign out, edit, remove, reconnect; add by pasting JSON, a simple form, or importing from Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and LM Studio. Changes apply without a restart.
+- MCP safety: new servers start off and are reviewed first ("Review and turn on"); secrets in the macOS Keychain; OAuth 2.1 sign-in with PKCE S256, state, resource indicators, loopback redirect, scopes shown first, tokens bound to their server; https only; per-tool Ask / Allow / Off; tool pinning (changed tools switched off until reviewed); untrusted wrapping, size limits and timeouts for remote results; minimal environment for local servers.
 - Context management: token estimate calibrated by the server's real counts, auto-compaction into a summary at 75%, a context ring, a manual compact (click the ring), and Refresh (fresh context, keeps system prompt and memory).
 - Memory: global and per-project Markdown files, the `remember` tool, an editor in Settings.
 - Skills: Markdown instruction files (bundled + your own); the agent sees names and descriptions and loads one when it fits.
@@ -26,7 +28,7 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 - Automatic backups on start, every 30 minutes and on quit; keeps the newest 20.
 
 ## UI
-- Local web UI with all assets bundled (no CDN), optional native window.
+- Local web UI with all assets bundled (no CDN), optional native window. Listens on 127.0.0.1 only, checks Host and Origin (DNS-rebinding protection), and needs a per-launch API token.
 - Markdown with syntax-highlighted code blocks and copy buttons.
 - Collapsible tool-call cards with input, output, diff and auto-repair notes; subagent progress inside its card.
 - Permission prompts inline (allow once, always allow for this run, deny).

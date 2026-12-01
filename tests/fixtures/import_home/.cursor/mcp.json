@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/test/Documents"]
+    },
+    "browser": {
+      "url": "https://browser.example/mcp",
+      "headers": {"Authorization": "Bearer fake-cursor-key"}
+    }
+  }
+}

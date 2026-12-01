@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 PermissionMode = Literal["ask", "auto", "readonly"]
 
@@ -80,11 +80,101 @@ class UpdatesConfig(BaseModel):
     )
 
 
+MCPTransport = Literal["stdio", "http", "streamable-http", "sse"]
+ToolPolicy = Literal["ask", "allow", "off"]
+
+
 class MCPServerConfig(BaseModel):
-    command: str
+    """One MCP server, in the same shape other AI apps use.
+
+    Local (runs on this Mac):  {"command": "uvx", "args": [...], "env": {...}, "cwd": "..."}
+    Remote (uses the internet): {"url": "https://...", "headers": {...}}, optionally with
+    "type": "http" / "streamable-http" / "sse".
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    type: MCPTransport | None = None
+    command: str = ""
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
+    cwd: str | None = None
+    url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    # iClaude's own safety fields (not part of the shared format):
+    approved: bool = False  # you reviewed the command / URL and turned it on at least once
+    pins: dict[str, str] | None = None  # tool name -> fingerprint, saved when first approved
+    tool_policy: dict[str, ToolPolicy] = Field(default_factory=dict)  # per-tool: ask / allow / off
+
+    @model_validator(mode="before")
+    @classmethod
+    def _other_apps_spellings(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if not d.get("url"):  # Windsurf and some docs say serverUrl / httpUrl
+            for k in ("serverUrl", "httpUrl"):
+                if d.get(k):
+                    d["url"] = d[k]
+                    if k == "httpUrl" and not d.get("type"):
+                        d["type"] = "http"
+                    break
+        if "disabled" in d and "enabled" not in d:  # Cline / Windsurf style
+            d["enabled"] = not bool(d["disabled"])
+        if d.get("type") not in (None, "stdio", "http", "streamable-http", "sse"):
+            d["type"] = None  # unknown types: decide from command / url
+        for k in ("env", "headers"):
+            if isinstance(d.get(k), dict):
+                d[k] = {str(a): "" if b is None else str(b) for a, b in d[k].items()}
+        if isinstance(d.get("args"), list):
+            d["args"] = [str(a) for a in d["args"]]
+        return d
+
+    @model_validator(mode="after")
+    def _needs_command_or_url(self) -> MCPServerConfig:
+        if not self.command and not self.url:
+            raise ValueError("an MCP server needs a 'command' (local) or a 'url' (remote)")
+        return self
+
+    @property
+    def remote(self) -> bool:
+        return bool(self.url) and self.type != "stdio"
+
+    @property
+    def transport(self) -> Literal["stdio", "http", "sse"]:
+        """stdio for local servers; for remote ones the type, or a guess from the URL."""
+        if not self.remote:
+            return "stdio"
+        if self.type == "sse":
+            return "sse"
+        if self.type in ("http", "streamable-http"):
+            return "http"
+        return "sse" if self.url.rstrip("/").endswith("/sse") else "http"
+
+    def to_standard(self) -> dict[str, Any]:
+        """The entry as other apps write it (no empty fields)."""
+        out: dict[str, Any] = {}
+        if self.remote:
+            if self.type:
+                out["type"] = self.type
+            out["url"] = self.url
+            if self.headers:
+                out["headers"] = dict(self.headers)
+        else:
+            out["command"] = self.command
+            if self.args:
+                out["args"] = list(self.args)
+            if self.env:
+                out["env"] = dict(self.env)
+            if self.cwd:
+                out["cwd"] = self.cwd
+        out["enabled"] = self.enabled
+        return out
+
+    def connection_key(self) -> dict[str, Any]:
+        """The fields that need a reconnect when they change (not policies or pins)."""
+        return self.model_dump(exclude={"approved", "pins", "tool_policy"})
 
 
 class Settings(BaseModel):
@@ -94,10 +184,28 @@ class Settings(BaseModel):
     models: list[ModelConfig] = Field(default_factory=list)  # extra saved providers to switch between
     agent: AgentConfig = Field(default_factory=AgentConfig)
     default_permission_mode: PermissionMode = "ask"
-    mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
+    # Saved as "mcpServers", the key other AI apps use. The old "mcp_servers" key is still read.
+    mcp_servers: dict[str, MCPServerConfig] = Field(
+        default_factory=dict,
+        validation_alias=AliasChoices("mcpServers", "mcp_servers"),
+        serialization_alias="mcpServers",
+    )
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
     backup_keep: int = 20
     open_window: bool = True
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_mcp_key(cls, data: Any) -> Any:
+        """Merge the old ``mcp_servers`` key into ``mcpServers`` (new key wins on a clash)."""
+        if isinstance(data, dict) and "mcp_servers" in data and "mcpServers" in data:
+            d = dict(data)
+            old = d.pop("mcp_servers") or {}
+            d["mcpServers"] = {**old, **(d["mcpServers"] or {})}
+            return d
+        return data
 
 
 class Paths:
@@ -114,6 +222,7 @@ class Paths:
         self.logs = self.home / "logs"
         self.evals = self.home / "evals"
         self.updates = self.home / "updates"
+        self.mcp_auth = self.home / "mcp-auth"  # sign-in tokens; never in config.json or backups
 
     def ensure(self) -> None:
         for p in (
@@ -143,5 +252,5 @@ def load_settings(paths: Paths) -> Settings:
 def save_settings(paths: Paths, settings: Settings) -> None:
     paths.ensure()
     tmp = paths.config.with_suffix(".tmp")
-    tmp.write_text(json.dumps(settings.model_dump(), indent=2))
+    tmp.write_text(json.dumps(settings.model_dump(by_alias=True), indent=2))
     tmp.replace(paths.config)

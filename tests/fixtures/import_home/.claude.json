@@ -1,0 +1,14 @@
+{
+  "numStartups": 3,
+  "mcpServers": {
+    "linear": {"type": "http", "url": "https://mcp.linear.example/mcp"}
+  },
+  "projects": {
+    "/Users/test/code/app": {
+      "mcpServers": {
+        "postgres": {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-postgres"], "env": {"DATABASE_URL": "postgres://u:p@localhost/db"}}
+      }
+    },
+    "/Users/test/code/empty": {"mcpServers": {}}
+  }
+}
