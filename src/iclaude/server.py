@@ -137,6 +137,7 @@ def create_app(
     app = FastAPI(title="iClaude", version=__version__, lifespan=lifespan)
     app.state.rt = rt
     app.state.quit = None  # set by the launcher to a callable that stops the server
+    app.state.focus = None  # set by the launcher when iClaude has its own window
     app.state.open_url = webbrowser.open  # sign-in pages open in your browser (tests replace this)
     app.state.import_home = None  # where "Import from other apps" looks (None = your home folder)
     app.state.api_token = api_token or secrets.token_urlsafe(32)
@@ -211,6 +212,12 @@ def create_app(
         else:
             raise HTTPException(400, "action must be start or stop")
         return rt.model.info()
+
+    @app.post("/api/focus")
+    async def focus_window() -> dict[str, bool]:
+        """Another click on the app icon: bring this window to the front."""
+        fn = app.state.focus
+        return {"focused": bool(fn and await asyncio.to_thread(fn))}
 
     @app.post("/api/quit")
     async def quit_app() -> dict[str, str]:
