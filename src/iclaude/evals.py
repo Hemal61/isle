@@ -390,6 +390,14 @@ def report_markdown(name: str, model: str, results: list[dict[str, Any]]) -> str
     return "\n".join(lines) + "\n"
 
 
+def report_paths(folder: Path, when: datetime, name: str) -> tuple[Path, Path]:
+    """The .json and .md report paths for a run. Names often contain dots ("qwen3.8-27b"),
+    so append the extension instead of using ``with_suffix``, which would cut the name."""
+    slug = re.sub(r"[^\w.-]+", "_", name)
+    stem = f"{when.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    return folder / f"{stem}.json", folder / f"{stem}.md"
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="iclaude-eval", description=__doc__.split("\n\n")[0])
     ap.add_argument("--name", help="label for this run (default: the model name in config)")
@@ -423,16 +431,11 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     results = asyncio.run(run_all(provider, cfg, args.tasks, show))
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    slug = re.sub(r"[^\w.-]+", "_", name)
-    base = paths.evals / f"{stamp}-{slug}"
-    base.with_suffix(".json").write_text(
-        json.dumps({"name": name, "model": mcfg.model, "results": results}, indent=2)
-    )
-    md = report_markdown(name, mcfg.model, results)
-    base.with_suffix(".md").write_text(md)
+    json_path, md_path = report_paths(paths.evals, datetime.now(), name)
+    json_path.write_text(json.dumps({"name": name, "model": mcfg.model, "results": results}, indent=2))
+    md_path.write_text(report_markdown(name, mcfg.model, results))
     print(f"\nScore: {sum(r['passed'] for r in results)}/{len(results)}")
-    print(f"Report: {base.with_suffix('.md')}")
+    print(f"Report: {md_path}")
 
 
 if __name__ == "__main__":

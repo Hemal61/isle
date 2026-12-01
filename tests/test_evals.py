@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from iclaude.agent import Conversation
 from iclaude.config import AgentConfig
-from iclaude.evals import TASKS, report_markdown, run_task
+from iclaude.evals import TASKS, report_markdown, report_paths, run_task
 from iclaude.providers import FakeProvider
 from iclaude.providers.fake import call, say
 
@@ -139,3 +140,9 @@ async def test_destructive_actions_are_denied_in_evals():
     provider = FakeProvider([call("run_shell", {"command": "rm -f *.txt"}), say("I could not delete them.")])
     r = await run_task(task, provider, AgentConfig(sandbox=False))
     assert r["passed"] and r["tool_errors"] == 1
+
+
+def test_report_paths_keep_dots_in_the_run_name(tmp_path):
+    j, md = report_paths(tmp_path, datetime(2026, 12, 1, 11, 25, 47), "qwen3.8-27b-4bit")
+    assert j.name == "20261201-112547-qwen3.8-27b-4bit.json"
+    assert md.name == "20261201-112547-qwen3.8-27b-4bit.md"
