@@ -380,3 +380,45 @@ table.stats { width: 100%; border-collapse: collapse; font-size: 13px; font-vari
 table.stats th, table.stats td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: right; }
 table.stats th:first-child, table.stats td:first-child { text-align: left; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.stats th button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+
+/* ---------------------------------------------------------------- thinking animations (original) */
+.thinker { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; color: var(--muted); font-size: 14px; }
+.thinker .mark { width: 26px; height: 26px; flex: none; overflow: visible; }
+.thinker .m-bg { fill: var(--raised); stroke: var(--border); stroke-width: 1.5; }
+.thinker .m-stem { fill: var(--text); transform-origin: 32px 53px; animation: stem-breathe 2.4s ease-in-out infinite; }
+.thinker .m-dot { fill: var(--accent); transform-origin: 32px 20px; animation: dot-orbit 2.4s cubic-bezier(.45,.05,.55,.95) infinite; }
+.thinker .m-halo { fill: var(--accent); opacity: .18; transform-origin: 32px 20px; animation: halo 2.4s ease-in-out infinite; }
+@keyframes dot-orbit {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  25% { transform: translate(3px, -2px) scale(1.08); }
+  50% { transform: translate(0, -4px) scale(1.15); }
+  75% { transform: translate(-3px, -2px) scale(1.08); }
+}
+@keyframes halo { 0%, 100% { transform: scale(.7); opacity: .10; } 50% { transform: scale(1.35); opacity: .28; } }
+@keyframes stem-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.9); } }
+.shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--text) 50%, var(--muted) 65%, var(--muted) 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 2.2s linear infinite;
+}
+.shimmer.swap { animation: shimmer 2.2s linear infinite, word-in .35s ease; }
+@keyframes shimmer { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+@keyframes word-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+details.thinking > summary.shimmer { display: inline-block; }
+/* streamed text settles in softly */
+.stream > * { animation: settle .25s ease-out; }
+@keyframes settle { from { opacity: .4; } to { opacity: 1; } }
+/* tool running: a small spinner beside the state */
+.tool.running .tstate.run::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+  border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; vertical-align: -1px;
+  animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* subagent at work: a pulsing ring by its name */
+.tool.subagent.running .tname::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px;
+  border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: sub-pulse 1.4s ease-out infinite; }
+@keyframes sub-pulse { 0% { box-shadow: 0 0 0 0 rgba(94, 234, 212, .6); } 100% { box-shadow: 0 0 0 9px rgba(94, 234, 212, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .thinker .m-dot, .thinker .m-halo, .thinker .m-stem, .shimmer, .shimmer.swap, .stream > *,
+  .tool.running .tstate.run::before, .tool.subagent.running .tname::after { animation: none; }
+  .shimmer { color: var(--muted); background: none; }
+}

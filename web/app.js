@@ -94,7 +94,7 @@ function toolSubtitle(name, args) {
 
 /* ---------------------------------------------------------------- tool cards */
 function toolCard(call) {
-  const card = el("details", { class: "tool", "data-id": call.id });
+  const card = el("details", { class: "tool running" + (call.name === "subagent" ? " subagent" : ""), "data-id": call.id });
   card.append(el("summary", {},
     el("span", { class: "tname" }, call.name),
     el("span", { class: "tsub" }, toolSubtitle(call.name, call.args)),
@@ -107,6 +107,7 @@ function toolCard(call) {
   return card;
 }
 function fillToolResult(card, res) {
+  card.classList.remove("running");
   const st = $(".tstate", card);
   st.className = "tstate " + (res.is_error ? "err" : "ok");
   st.textContent = res.is_error ? "error" : (res.elapsed ? `done · ${res.elapsed}s` : "done");
@@ -153,6 +154,7 @@ function renderAll() {
       fillToolResult(card, { ...m, output: m.content });
     }
   }
+  box.querySelectorAll(".tool.running").forEach((c) => { c.classList.remove("running"); const st = $(".tstate", c); if (st && st.classList.contains("run")) { st.className = "tstate"; st.textContent = "not run"; } });
   collectArtifacts();
   renderTodos(S.chat ? S.chat.todos : []);
   scrollDown(true);
@@ -175,6 +177,47 @@ function renderTodos(todos) {
 }
 
 /* ---------------------------------------------------------------- streaming */
+/* ---------------------------------------------------------------- thinking animations */
+const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const THINK_WORDS = ["Thinking", "Working it out", "Planning the next step", "Connecting the pieces", "Checking the details", "Weighing options"];
+function thinker() {
+  const svg = `<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+    <rect class="m-bg" x="4" y="4" width="56" height="56" rx="16"/>
+    <circle class="m-halo" cx="32" cy="20" r="11"/>
+    <circle class="m-dot" cx="32" cy="20" r="5.5"/>
+    <rect class="m-stem" x="28.2" y="29" width="7.6" height="24" rx="3.8"/></svg>`;
+  const wrap = el("div", { class: "thinker", role: "status", "aria-live": "polite" });
+  wrap.innerHTML = svg;
+  const words = el("span", { class: "shimmer" }, THINK_WORDS[0] + "…");
+  wrap.append(words);
+  let i = 0, custom = "";
+  const timer = setInterval(() => {
+    if (custom || !document.contains(wrap)) { if (!document.contains(wrap)) clearInterval(timer); return; }
+    i = (i + 1) % THINK_WORDS.length;
+    words.classList.remove("swap"); void words.offsetWidth; words.classList.add("swap");
+    words.textContent = THINK_WORDS[i] + "…";
+  }, 2600);
+  wrap.say = (t) => { custom = t || ""; words.textContent = (t || THINK_WORDS[i]) + "…"; };
+  return wrap;
+}
+/* Smooth streaming: text arrives in bursts; reveal it at an even pace so it reads calmly. */
+function smoothWriter(render) {
+  let target = "", shown = 0, raf = 0, last = 0;
+  const step = (t) => {
+    raf = 0;
+    const backlog = target.length - shown;
+    if (backlog <= 0) return;
+    shown += REDUCED_MOTION ? backlog : Math.max(2, Math.ceil(backlog / 6));
+    if (t - last > 33 || shown >= target.length) { render(target.slice(0, shown)); last = t; }
+    raf = requestAnimationFrame(step);
+  };
+  return {
+    push(delta) { target += delta; if (!raf) raf = requestAnimationFrame(step); },
+    flush() { if (raf) cancelAnimationFrame(raf); raf = 0; shown = target.length; render(target); },
+    get text() { return target; },
+  };
+}
+
 async function send(text) {
   if (!S.chat) await newChat();
   if (S.running) return;
@@ -189,9 +232,21 @@ async function send(text) {
 
   let live = el("div", { class: "msg assistant" });
   $("#messages").append(live);
-  let textNode = null, textBuf = "", thinkNode = null, thinkBuf = "";
+  let textNode = null, writer = null, thinkNode = null, thinkBuf = "", thinkStart = 0;
   const cards = {};
-  const newSegment = () => { textNode = null; textBuf = ""; thinkNode = null; thinkBuf = ""; };
+  let waiting = thinker();
+  live.append(waiting);
+  const wait = (on, label) => {
+    if (on) { if (!document.contains(waiting)) { waiting = thinker(); live.append(waiting); } if (label !== undefined) waiting.say(label); }
+    else waiting.remove();
+  };
+  const endThinking = () => {
+    if (!thinkNode) return;
+    thinkNode.open = false;
+    const secs = Math.max(1, Math.round((performance.now() - thinkStart) / 1000));
+    const sum = $("summary", thinkNode); sum.className = ""; sum.textContent = `Thought for ${secs}s`;
+  };
+  const newSegment = () => { if (writer) writer.flush(); endThinking(); textNode = null; writer = null; thinkNode = null; thinkBuf = ""; };
 
   try {
     const resp = await fetch(`/api/chats/${S.chat.id}/send`, {
@@ -216,6 +271,8 @@ async function send(text) {
   } catch (e) {
     $("#messages").append(el("div", { class: "msg error" }, "Error: " + e.message));
   }
+  waiting.remove();
+  if (writer) writer.flush();
   setRunning(false);
   await loadChat(S.chat.id, false);
   loadChats();
@@ -223,24 +280,35 @@ async function send(text) {
   function handle(ev) {
     switch (ev.type) {
       case "thinking":
-        if (!thinkNode) { thinkNode = thinkingBlock("", true); live.append(thinkNode); }
+        wait(false);
+        if (!thinkNode) {
+          thinkNode = thinkingBlock("", true); thinkStart = performance.now();
+          $("summary", thinkNode).className = "shimmer"; $("summary", thinkNode).textContent = "Thinking…";
+          live.append(thinkNode);
+        }
         thinkBuf += ev.delta; $(".think-body", thinkNode).textContent = thinkBuf; break;
       case "text":
-        if (thinkNode) thinkNode.open = false;
-        if (!textNode) { textNode = el("div", { class: "cursor" }); live.append(textNode); }
-        textBuf += ev.delta;
-        textNode.replaceChildren(renderMarkdown(textBuf)); textNode.className = "cursor"; break;
+        wait(false); endThinking();
+        if (!textNode) {
+          textNode = el("div", { class: "cursor stream" }); live.append(textNode);
+          const node = textNode;
+          writer = smoothWriter((t) => node.replaceChildren(renderMarkdown(t)));
+        }
+        writer.push(ev.delta); break;
       case "assistant_done":
-        if (textNode) textNode.className = ""; newSegment(); break;
+        if (textNode) textNode.className = "";
+        newSegment(); break;
       case "tool_call": {
+        wait(false);
         const card = toolCard(ev); cards[ev.id] = card; live.append(card); setStatus(`Running ${ev.name}…`); break;
       }
       case "tool_result": {
         const card = cards[ev.id];
         if (card) fillToolResult(card, ev);
         if (ev.data && ev.data.todos) { S.chat.todos = ev.data.todos; renderTodos(ev.data.todos); }
-        setStatus(""); break;
+        setStatus(""); wait(true, ""); break;
       }
+      case "done": wait(false); break;
       case "subagent": {
         const card = cards[ev.parent];
         if (!card) break;
@@ -256,12 +324,12 @@ async function send(text) {
         }
         break;
       }
-      case "permission_request": live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
+      case "permission_request": wait(false); live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
       case "usage": setRing(ev.used, ev.window, ev.parts); break;
-      case "status": setStatus(ev.text); break;
+      case "status": setStatus(ev.text); if (document.contains(waiting)) waiting.say(ev.text.replace(/…$/, "")); break;
       case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
-      case "error": live.append(el("div", { class: "msg error" }, ev.text)); break;
-      case "stopped": live.append(el("div", { class: "msg notice" }, "Stopped.")); break;
+      case "error": wait(false); live.append(el("div", { class: "msg error" }, ev.text)); break;
+      case "stopped": wait(false); live.append(el("div", { class: "msg notice" }, "Stopped.")); break;
     }
     scrollDown(false);
   }
