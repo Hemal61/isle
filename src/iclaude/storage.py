@@ -34,6 +34,22 @@ CREATE TABLE IF NOT EXISTS chats (
     created REAL NOT NULL,
     updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS model_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    chat_id TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    effort TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'call',
+    subagent INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+    ttft REAL,
+    tokens_per_sec REAL,
+    duration REAL
+);
+CREATE INDEX IF NOT EXISTS model_calls_ts ON model_calls (ts);
 CREATE TABLE IF NOT EXISTS messages (
     chat_id TEXT NOT NULL,
     idx INTEGER NOT NULL,
@@ -184,6 +200,63 @@ class Store:
             self.conn.execute("DELETE FROM chats WHERE id=?", (cid,))
             self.conn.execute("DELETE FROM messages WHERE chat_id=?", (cid,))
             self.conn.commit()
+
+    # ---- token statistics ------------------------------------------------
+    def record_call(self, chat_id: str, ev: dict[str, Any], kind: str = "call") -> None:
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO model_calls (ts,chat_id,model,effort,kind,subagent,prompt_tokens,"
+                "completion_tokens,reasoning_tokens,ttft,tokens_per_sec,duration) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    ev.get("ts") or time.time(),
+                    chat_id,
+                    str(ev.get("model") or ""),
+                    str(ev.get("effort") or ""),
+                    kind,
+                    int(bool(ev.get("subagent"))),
+                    int(ev.get("prompt_tokens") or 0),
+                    int(ev.get("completion_tokens") or 0),
+                    int(ev.get("reasoning_tokens") or 0),
+                    ev.get("ttft"),
+                    ev.get("tokens_per_sec"),
+                    ev.get("duration"),
+                ),
+            )
+            self.conn.commit()
+
+    def stats(self, days: int = 30) -> dict[str, Any]:
+        """Totals by day, chat, model and effort, for the statistics page."""
+        since = time.time() - days * 86400
+        q = self.conn.execute
+        tok = (
+            "SUM(prompt_tokens) AS prompt, SUM(completion_tokens) AS completion, "
+            "SUM(reasoning_tokens) AS reasoning"
+        )
+        perf = "AVG(ttft) AS ttft, AVG(tokens_per_sec) AS tps, SUM(duration) AS seconds"
+        calls = "SUM(kind='call') AS calls, SUM(kind='compaction') AS compactions"
+        where = "WHERE ts >= ?"
+
+        def rows(sql: str) -> list[dict[str, Any]]:
+            return [dict(r) for r in q(sql, (since,)).fetchall()]
+
+        return {
+            "days": days,
+            "totals": dict(q(f"SELECT {calls}, {tok}, {perf} FROM model_calls {where}", (since,)).fetchone()),
+            "by_day": rows(
+                f"SELECT date(ts,'unixepoch','localtime') AS day, {calls}, {tok} FROM model_calls {where} "
+                "GROUP BY day ORDER BY day"
+            ),
+            "by_model": rows(f"SELECT model, {calls}, {tok}, {perf} FROM model_calls {where} GROUP BY model"),
+            "by_effort": rows(
+                f"SELECT effort, {calls}, {tok}, {perf} FROM model_calls {where} GROUP BY effort"
+            ),
+            "by_chat": rows(
+                f"SELECT m.chat_id, COALESCE(c.title, '(deleted chat)') AS title, {calls}, {tok}, {perf} "
+                f"FROM model_calls m LEFT JOIN chats c ON c.id = m.chat_id {where.replace('ts', 'm.ts')} "
+                "GROUP BY m.chat_id ORDER BY MAX(m.ts) DESC LIMIT 200"
+            ),
+        }
 
     # ---- messages -------------------------------------------------------
     def messages(self, cid: str) -> list[dict[str, Any]]:

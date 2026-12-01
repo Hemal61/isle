@@ -418,6 +418,8 @@ class Runtime:
 
     def new_agent(self, run: Run | None = None, chat: Chat | None = None) -> Agent:
         async def emit(ev: dict[str, Any]) -> None:
+            if chat is not None:
+                self._record_stats(chat.id, ev)
             if run is not None:
                 await run.queue.put(ev)
 
@@ -449,6 +451,16 @@ class Runtime:
             ask_permission=ask,
             effort=(chat.effort if chat else "") or self.settings.default_effort,
         )
+
+    def _record_stats(self, chat_id: str, ev: dict[str, Any]) -> None:
+        inner = ev.get("event") if ev.get("type") == "subagent" else ev
+        if not isinstance(inner, dict):
+            return
+        with contextlib.suppress(Exception):
+            if inner.get("type") == "model_call":
+                self.store.record_call(chat_id, inner)
+            elif inner.get("type") == "compacted":
+                self.store.record_call(chat_id, {"subagent": ev is not inner}, kind="compaction")
 
     def start_run(self, chat: Chat, text: str) -> Run:
         if chat.id in self.runs:

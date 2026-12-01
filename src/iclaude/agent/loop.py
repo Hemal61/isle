@@ -675,7 +675,7 @@ class Agent:
         ]
 
         async def forward(ev: dict[str, Any]) -> None:
-            if ev["type"] in ("tool_call", "tool_result", "status", "usage"):
+            if ev["type"] in ("tool_call", "tool_result", "status", "usage", "model_call", "compacted"):
                 await self.emit({"type": "subagent", "parent": parent_id, "event": ev})
 
         sub = Agent(

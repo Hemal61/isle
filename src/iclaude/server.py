@@ -219,6 +219,11 @@ def create_app(
             "download": rt.downloader.progress(),
         }
 
+    # ------------------------------------------------------------ statistics
+    @app.get("/api/stats")
+    async def stats(days: int = 30) -> dict[str, Any]:
+        return rt.store.stats(max(1, min(days, 3650)))
+
     # ---------------------------------------------------------------- models
     @app.get("/api/models")
     async def models_list(context: int = 0) -> dict[str, Any]:

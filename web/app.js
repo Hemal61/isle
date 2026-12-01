@@ -416,6 +416,115 @@ function showChatMeta() {
   if (!c) setRing(0, 1);
 }
 
+/* ---------------------------------------------------------------- statistics */
+const SERIES = [["prompt", "Prompt"], ["completion", "Completion"], ["reasoning", "Reasoning"]];
+const SVGNS = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
+const fmtN = (n) => (n == null ? "–" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : Math.round(n).toLocaleString());
+function niceStep(v) { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+function niceMax(v, ticks = 4) { return niceStep(v / ticks) * ticks; }
+function chartTip() { return el("div", { class: "chart-tip hidden", role: "status" }); }
+function showTip(tip, evt, lines) {
+  tip.innerHTML = ""; for (const l of lines) tip.append(el("div", {}, l));
+  const box = tip.parentElement.getBoundingClientRect();
+  tip.style.left = Math.min(evt.clientX - box.left + 12, box.width - 180) + "px";
+  tip.style.top = evt.clientY - box.top + 12 + "px";
+  tip.classList.remove("hidden");
+}
+function dayChart(byDay) {
+  const W = 640, H = 220, L = 46, B = 26, T = 10, R = 8;
+  const wrap = el("div", { class: "chart" });
+  const tip = chartTip();
+  if (!byDay.length) { wrap.append(el("div", { class: "muted small" }, "No model calls recorded yet.")); return wrap; }
+  const totals = byDay.map((d) => SERIES.reduce((a, [k]) => a + (d[k] || 0), 0));
+  const max = niceMax(Math.max(...totals));
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Tokens per day, stacked by prompt, completion and reasoning" });
+  for (let i = 0; i <= 4; i++) {
+    const y = T + ((H - T - B) * i) / 4;
+    svg.append(sv("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid" }), sv("text", { x: L - 6, y: y + 4, class: "axis", "text-anchor": "end" }, fmtN(max * (1 - i / 4))));
+  }
+  const n = byDay.length, slot = (W - L - R) / n, bw = Math.max(3, Math.min(28, slot * 0.6));
+  byDay.forEach((d, i) => {
+    const x = L + i * slot + (slot - bw) / 2;
+    let y = H - B;
+    const g = sv("g", { class: "bar-group", tabindex: "0" });
+    SERIES.forEach(([k], si) => {
+      const v = d[k] || 0; if (!v) return;
+      const h = ((H - T - B) * v) / max;
+      g.append(sv("rect", { x, y: y - h, width: bw, height: Math.max(0, h - 2), rx: si === SERIES.length - 1 || !SERIES.slice(si + 1).some(([kk]) => d[kk]) ? 3 : 0, class: "s" + si }));
+      y -= h;
+    });
+    g.append(sv("rect", { x: L + i * slot, y: T, width: slot, height: H - T - B, class: "hit" }));
+    const lines = [d.day, ...SERIES.map(([k, name]) => `${name}: ${fmtN(d[k] || 0)}`), `${d.calls || 0} calls${d.compactions ? `, ${d.compactions} compactions` : ""}`];
+    g.addEventListener("mousemove", (e) => showTip(tip, e, lines));
+    g.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+    svg.append(g);
+    if (n <= 10 || i % Math.ceil(n / 8) === 0) svg.append(sv("text", { x: x + bw / 2, y: H - 8, class: "axis", "text-anchor": "middle" }, d.day.slice(5)));
+  });
+  wrap.append(el("div", { class: "legend" }, SERIES.map(([, name], si) => el("span", {}, el("i", { class: "sw s" + si }), name))), svg, tip);
+  return wrap;
+}
+function modelChart(byModel) {
+  const rows = byModel.map((m) => ({ name: shortModel(m.model) || "(unknown)", v: (m.prompt || 0) + (m.completion || 0) + (m.reasoning || 0), m })).sort((a, b) => b.v - a.v).slice(0, 8);
+  const wrap = el("div", { class: "chart" });
+  const tip = chartTip();
+  if (!rows.length) return wrap;
+  const W = 640, rh = 26, L = 170, H = rows.length * rh + 6, max = niceMax(rows[0].v);
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Total tokens by model" });
+  rows.forEach((r, i) => {
+    const y = 3 + i * rh, w = Math.max(2, ((W - L - 70) * r.v) / max);
+    const g = sv("g", { class: "bar-group" });
+    g.append(sv("text", { x: L - 8, y: y + 15, class: "axis", "text-anchor": "end" }, r.name.slice(0, 26)),
+      sv("rect", { x: L, y: y + 4, width: w, height: rh - 10, rx: 3, class: "s0" }),
+      sv("text", { x: L + w + 6, y: y + 15, class: "val" }, fmtN(r.v)),
+      sv("rect", { x: 0, y, width: W, height: rh, class: "hit" }));
+    const lines = [r.m.model || "(unknown)", `${fmtN(r.v)} tokens in ${r.m.calls || 0} calls`, `avg ${r.m.tps ? r.m.tps.toFixed(1) : "–"} tok/s, first token ${r.m.ttft ? r.m.ttft.toFixed(2) + "s" : "–"}`];
+    g.addEventListener("mousemove", (e) => showTip(tip, e, lines));
+    g.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+    svg.append(g);
+  });
+  wrap.append(svg, tip);
+  return wrap;
+}
+function sortableTable(rows, cols) {
+  let key = cols[1][0], dir = -1;
+  const table = el("table", { class: "stats" });
+  const draw = () => {
+    table.innerHTML = "";
+    const sorted = [...rows].sort((a, b) => { const x = a[key], y = b[key]; return (typeof x === "string" ? String(x).localeCompare(y) : (x || 0) - (y || 0)) * dir; });
+    table.append(el("thead", {}, el("tr", {}, cols.map(([k, label]) => el("th", { "aria-sort": k === key ? (dir > 0 ? "ascending" : "descending") : "none" },
+      el("button", { onclick: () => { if (key === k) dir = -dir; else { key = k; dir = -1; } draw(); } }, label + (k === key ? (dir > 0 ? " ▲" : " ▼") : "")))))));
+    table.append(el("tbody", {}, sorted.map((r) => el("tr", {}, cols.map(([k, , f]) => el("td", {}, f ? f(r[k], r) : r[k] ?? "–"))))));
+  };
+  draw();
+  return table;
+}
+async function openStats() {
+  const daysSel = el("select", { "aria-label": "Time range" }, [[7, "Last 7 days"], [30, "Last 30 days"], [365, "Last year"]].map(([v, t]) => el("option", { value: v }, t)));
+  daysSel.value = "30";
+  const body = el("div", { class: "mcp-list" });
+  const render = async () => {
+    const d = await api(`/api/stats?days=${daysSel.value}`);
+    const t = d.totals;
+    const all = (t.prompt || 0) + (t.completion || 0) + (t.reasoning || 0);
+    const withTotal = (rs) => rs.map((r) => ({ ...r, total: (r.prompt || 0) + (r.completion || 0) + (r.reasoning || 0) }));
+    const n = (v) => fmtN(v), sec = (v) => (v == null ? "–" : v.toFixed(2) + "s"), tps = (v) => (v == null ? "–" : v.toFixed(1));
+    body.innerHTML = "";
+    body.append(
+      el("div", { class: "tiles" },
+        [["Tokens", n(all)], ["Model calls", n(t.calls || 0)], ["Avg speed", (t.tps ? t.tps.toFixed(1) : "–") + " tok/s"], ["Avg first token", sec(t.ttft)], ["Context summaries", n(t.compactions || 0)]]
+          .map(([k, v]) => el("div", { class: "tile" }, el("div", { class: "tile-v" }, v), el("div", { class: "tile-k" }, k)))),
+      el("h3", {}, "Tokens per day"), dayChart(d.by_day),
+      el("h3", {}, "Tokens by model"), modelChart(d.by_model),
+      el("h3", {}, "By chat"), sortableTable(withTotal(d.by_chat), [["title", "Chat"], ["total", "Tokens", n], ["prompt", "Prompt", n], ["completion", "Completion", n], ["reasoning", "Reasoning", n], ["calls", "Calls"], ["compactions", "Summaries"], ["tps", "tok/s", tps]]),
+      el("h3", {}, "By model"), sortableTable(withTotal(d.by_model), [["model", "Model", (v) => shortModel(v) || "(unknown)"], ["total", "Tokens", n], ["calls", "Calls"], ["tps", "tok/s", tps], ["ttft", "First token", sec], ["seconds", "Time", (v) => (v ? Math.round(v) + "s" : "–")]]),
+      el("h3", {}, "By effort"), sortableTable(withTotal(d.by_effort), [["effort", "Effort", (v) => v || "(not set)"], ["total", "Tokens", n], ["calls", "Calls"], ["reasoning", "Reasoning", n], ["tps", "tok/s", tps]]));
+  };
+  daysSel.onchange = render;
+  modal("Token statistics", el("div", { class: "row" }, daysSel, el("span", { class: "small muted" }, "Every model call is counted on this Mac. Nothing is sent anywhere.")), body);
+  await render();
+}
+
 /* ---------------------------------------------------------------- effort */
 const EFFORT_HELP = {
   low: "Low: no thinking, up to 15 steps, no subagents. Fastest.",
@@ -982,6 +1091,7 @@ function bind() {
   $("#open-settings").onclick = openSettings;
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
+  $("#open-stats").onclick = openStats;
   $("#model-chip").onclick = openModels;
   const ringBtn = $("#ctx-ring"), pop = $("#ctx-pop");
   const showPop = () => { if (S.ctx) pop.classList.remove("hidden"); };
