@@ -25,7 +25,7 @@ def port_in_use(host: str, port: int) -> bool:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="iclaude", description="Local Claude-style agent app")
-    ap.add_argument("--port", type=int, help="port for the web UI (default from config, 8765)")
+    ap.add_argument("--port", type=int, help="port for the web UI (default from config, 8770)")
     ap.add_argument("--no-window", action="store_true", help="don't open a window or browser tab")
     ap.add_argument("--browser", action="store_true", help="use your browser instead of a native window")
     ap.add_argument("--no-model", action="store_true", help="don't start the model server on launch")

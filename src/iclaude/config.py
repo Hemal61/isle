@@ -89,7 +89,7 @@ class MCPServerConfig(BaseModel):
 
 class Settings(BaseModel):
     host: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 8770
     model: ModelConfig = Field(default_factory=ModelConfig)
     models: list[ModelConfig] = Field(default_factory=list)  # extra saved providers to switch between
     agent: AgentConfig = Field(default_factory=AgentConfig)
