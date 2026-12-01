@@ -138,6 +138,7 @@ class OpenAICompatProvider:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         body: dict[str, Any] = {
             "model": self.cfg.model,
@@ -148,6 +149,10 @@ class OpenAICompatProvider:
             "stream_options": {"include_usage": True},
             **self.cfg.extra_body,
         }
+        if extra:
+            if "chat_template_kwargs" in extra and not self.cfg.thinking_switch:
+                extra = {k: v for k, v in extra.items() if k != "chat_template_kwargs"}
+            body.update(extra)
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"

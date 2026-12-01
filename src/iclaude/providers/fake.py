@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from .base import Completion, StreamEvent, TextDelta, ToolCall, Usage
+from .base import Completion, StreamEvent, TextDelta, ThinkingDelta, ToolCall, Usage
 
 Script = Completion | Callable[[list[dict[str, Any]]], Completion]
 
@@ -32,6 +32,7 @@ class FakeProvider:
         self.name = "fake"
         self.context_window = context_window
         self.requests: list[list[dict[str, Any]]] = []
+        self.extras: list[dict[str, Any]] = []
 
     async def stream(
         self,
@@ -40,10 +41,15 @@ class FakeProvider:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         self.requests.append(messages)
+        self.extras.append(dict(extra or {}))
         item: Script = self.script.pop(0) if self.script else say("done")
         comp = item(messages) if callable(item) else item
+        for word in comp.thinking.split(" "):
+            if word:
+                yield ThinkingDelta(word + " ")
         for word in comp.text.split(" "):
             if word:
                 yield TextDelta(word + " ")

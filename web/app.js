@@ -366,6 +366,19 @@ function showChatMeta() {
   if (!c) setRing(0, 1);
 }
 
+/* ---------------------------------------------------------------- effort */
+const EFFORT_HELP = {
+  low: "Low: no thinking, up to 15 steps, no subagents. Fastest.",
+  medium: "Medium: short thinking (≈1K tokens), up to 30 steps, 1 subagent.",
+  high: "High: longer thinking (≈4K), up to 50 steps, checks its work, 2 subagents.",
+  max: "Max: deep thinking (≈16K), up to 100 steps, checks its work, 4 subagents. Slowest.",
+};
+function showEffort() {
+  const v = (S.chat && S.chat.effort) || S.defaultEffort || "medium";
+  $("#effort").value = v;
+  $("#effort").title = EFFORT_HELP[v];
+}
+
 /* ---------------------------------------------------------------- models */
 const CONTEXTS = [8192, 16384, 32768, 65536, 131072];
 async function openModels() {
@@ -920,6 +933,11 @@ function bind() {
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
   $("#model-chip").onclick = openModels;
+  $("#effort").onchange = async (e) => {
+    if (!S.chat) await newChat();
+    S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { effort: e.target.value } });
+    showEffort();
+  };
   $("#modal-close").onclick = () => $("#modal").close();
   $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
   document.querySelectorAll(".chip").forEach((c) => (c.onclick = () => send(c.textContent)));

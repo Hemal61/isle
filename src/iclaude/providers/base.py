@@ -32,6 +32,7 @@ class ThinkingDelta:
 class Usage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    reasoning_tokens: int = 0
 
 
 @dataclass
@@ -59,6 +60,7 @@ class Provider(Protocol):
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> AsyncIterator[StreamEvent]: ...
 
 

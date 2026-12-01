@@ -447,6 +447,7 @@ class Runtime:
             AgentServices(memory=self.memory, skills=self.skills, store=self.store),
             emit=emit,
             ask_permission=ask,
+            effort=(chat.effort if chat else "") or self.settings.default_effort,
         )
 
     def start_run(self, chat: Chat, text: str) -> Run:

@@ -26,6 +26,7 @@ from ..permissions import check as check_permission
 from ..providers.base import Completion, Provider, TextDelta, ThinkingDelta, complete
 from ..tools.base import Tool, ToolContext, ToolResult
 from .context import SUMMARY_PROMPT, TokenCounter, rough_tokens, split_point, to_model, transcript
+from .effort import BUDGET_PROMPT, VERIFY_PROMPT, Effort, get_effort
 from .guard import check_call
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -103,10 +104,17 @@ class Agent:
         ask_permission: AskPermission | None = None,
         system_prompt: str = SYSTEM_PROMPT,
         is_subagent: bool = False,
+        effort: Effort | str | None = None,
     ) -> None:
+        self.effort = effort if isinstance(effort, Effort) else get_effort(effort)
         self.provider = provider
         self.tools = {t.name: t for t in tools}
+        if self.effort.subagents == 0:
+            self.tools.pop("subagent", None)
         self.cfg = cfg or AgentConfig()
+        if self.effort.max_steps:
+            self.cfg = self.cfg.model_copy(update={"max_steps": self.effort.max_steps})
+        self.subagents_used = 0
         self.services = services or AgentServices()
         self.emit = emit or _noop_emit
         self.ask_permission = ask_permission or _deny_all
@@ -206,6 +214,7 @@ class Agent:
         loop_warned = False
         empty_retries = 0
         final_text = ""
+        verified = False
 
         while True:
             if self.cancel.is_set():
@@ -284,6 +293,11 @@ class Agent:
                         }
                     )
                     continue
+                if self.effort.verify and not verified and steps > 1 and not self.is_subagent:
+                    verified = True
+                    conv.add({"role": "user", "internal": True, "content": VERIFY_PROMPT})
+                    await self.emit({"type": "status", "text": "Checking the work before finishing…"})
+                    continue
                 final_text = comp.text
                 await self.emit({"type": "done", "steps": steps})
                 return final_text
@@ -341,22 +355,42 @@ class Agent:
     async def _call_model(
         self, messages: list[dict[str, Any]], schemas: list[dict[str, Any]]
     ) -> Completion | None:
+        eff = self.effort
+        thinking_on = eff.thinking
+        budget_chars = int(eff.thinking_budget * 3.5) if eff.thinking and eff.thinking_budget else 0
         for attempt in range(3):
             final: Completion | None = None
             stream_task: asyncio.Task[Completion | None] | None = None
+            extra = (
+                {"chat_template_kwargs": {"enable_thinking": thinking_on}} if thinking_on is not None else {}
+            )
+            started = time.monotonic()
+            first: list[float] = []
+            over_budget = False
 
-            async def consume() -> Completion | None:
+            async def consume(
+                messages: list[dict[str, Any]], extra: dict[str, Any], first: list[float], budget_chars: int
+            ) -> Completion | None:
+                nonlocal over_budget
                 done: Completion | None = None
-                async for ev in self.provider.stream(messages, schemas or None):
+                thought = 0
+                stream = self.provider.stream(messages, schemas or None, extra=extra)
+                async for ev in stream:
+                    if not first and isinstance(ev, TextDelta | ThinkingDelta):
+                        first.append(time.monotonic())
                     if isinstance(ev, TextDelta):
                         await self.emit({"type": "text", "delta": ev.text})
                     elif isinstance(ev, ThinkingDelta):
+                        thought += len(ev.text)
                         await self.emit({"type": "thinking", "delta": ev.text})
+                        if budget_chars and thought > budget_chars:
+                            over_budget = True
+                            break
                     elif isinstance(ev, Completion):
                         done = ev
                 return done
 
-            stream_task = asyncio.create_task(consume())
+            stream_task = asyncio.create_task(consume(messages, extra, first, budget_chars))
             cancel_wait = asyncio.create_task(self.cancel.wait())
             try:
                 finished, _ = await asyncio.wait(
@@ -367,7 +401,15 @@ class Agent:
                     await self.emit({"type": "stopped"})
                     return None
                 final = stream_task.result()
-                return final or Completion()
+                if over_budget:
+                    # Out of thinking budget: ask for the answer, with thinking off.
+                    await self.emit({"type": "status", "text": "Thinking budget reached: answering now."})
+                    messages = [*messages, {"role": "user", "content": BUDGET_PROMPT}]
+                    thinking_on, budget_chars = False, 0
+                    continue
+                final = final or Completion()
+                await self._report_call(final, started, first[0] if first else None)
+                return final
             except Exception as e:
                 if attempt == 2:
                     await self.emit({"type": "error", "text": f"Model request failed: {e}"})
@@ -377,6 +419,28 @@ class Agent:
             finally:
                 cancel_wait.cancel()
         return None
+
+    async def _report_call(self, comp: Completion, started: float, first: float | None) -> None:
+        """One line of token statistics per model call (saved by the app)."""
+        end = time.monotonic()
+        u = comp.usage
+        completion = u.completion_tokens if u else 0
+        reasoning = (u.reasoning_tokens if u else 0) or int(len(comp.thinking) / 3.5)
+        gen_time = end - (first or started)
+        await self.emit(
+            {
+                "type": "model_call",
+                "model": getattr(self.provider, "name", ""),
+                "effort": self.effort.name,
+                "subagent": self.is_subagent,
+                "prompt_tokens": u.prompt_tokens if u else 0,
+                "completion_tokens": completion,
+                "reasoning_tokens": reasoning,
+                "ttft": round((first - started), 3) if first else None,
+                "duration": round(end - started, 3),
+                "tokens_per_sec": round(completion / gen_time, 1) if completion and gen_time > 0 else None,
+            }
+        )
 
     def _json_text_call(self, text: str):  # -> ToolCall | None
         """A model sometimes writes a call as plain JSON text. Treat it as a call if it clearly is one."""
@@ -518,6 +582,12 @@ class Agent:
 
     # --------------------------------------------------------------- subagents
     async def _run_subagent(self, task: str, allow_changes: bool, parent_ctx: ToolContext) -> str:
+        if self.subagents_used >= self.effort.subagents:
+            return (
+                f"Subagent limit reached for {self.effort.name} effort ({self.effort.subagents}). "
+                "Do this part yourself."
+            )
+        self.subagents_used += 1
         parent_conv: Conversation = parent_ctx.services["conversation"]
         parent_id = parent_ctx.services.get("parent_call_id")
         allowed = [
@@ -535,7 +605,7 @@ class Agent:
         sub = Agent(
             self.provider,
             allowed,
-            self.cfg.model_copy(update={"max_steps": self.cfg.subagent_max_steps}),
+            self.cfg,
             AgentServices(memory=self.services.memory, skills=self.services.skills),
             emit=forward,
             ask_permission=self.ask_permission,
@@ -544,6 +614,14 @@ class Agent:
             "concise summary of what you found or did (paths, facts, results). The summary is all the main "
             "agent will see.",
             is_subagent=True,
+            effort=Effort(
+                self.effort.name,
+                self.effort.thinking,
+                self.effort.thinking_budget,
+                min(self.cfg.subagent_max_steps, self.effort.max_steps),
+                False,
+                0,
+            ),
         )
         sub.cancel = self.cancel  # the stop button stops subagents too
         conv = Conversation(
