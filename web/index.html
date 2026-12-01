@@ -52,7 +52,8 @@
           <option value="auto">Auto in folder</option>
           <option value="readonly">Read-only</option>
         </select>
-        <button class="ring-btn" id="ctx-ring" title="Context usage">
+        <div class="ctx-pop hidden" id="ctx-pop" role="tooltip"></div>
+        <button class="ring-btn" id="ctx-ring" aria-describedby="ctx-pop" title="Context usage">
           <svg viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="15"/><circle class="ring-fill" id="ring-fill" cx="18" cy="18" r="15"/></svg>
           <span id="ring-label">0%</span>
         </button>

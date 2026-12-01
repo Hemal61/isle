@@ -58,6 +58,8 @@ class Chat:
     model: str = ""  # "" = the default model
     context: int = 0  # 0 = the model's default context window
     effort: str = ""  # "" = the default effort
+    ctx_used: int = 0  # last known context use, for the sidebar meters
+    ctx_window: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -81,6 +83,8 @@ class Store:
             ("model", "TEXT NOT NULL DEFAULT ''"),
             ("context", "INTEGER NOT NULL DEFAULT 0"),
             ("effort", "TEXT NOT NULL DEFAULT ''"),
+            ("ctx_used", "INTEGER NOT NULL DEFAULT 0"),
+            ("ctx_window", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE chats ADD COLUMN {col} {ddl}")
@@ -159,6 +163,8 @@ class Store:
             "model",
             "context",
             "effort",
+            "ctx_used",
+            "ctx_window",
         }
         sets, vals = [], []
         for k, v in fields.items():
@@ -166,8 +172,9 @@ class Store:
                 raise ValueError(f"cannot update {k}")
             sets.append(f"{k}=?")
             vals.append(json.dumps(v) if k == "todos" else v)
-        sets.append("updated=?")
-        vals.append(time.time())
+        if not set(fields) <= {"ctx_used", "ctx_window"}:  # meter updates don't reorder the chat list
+            sets.append("updated=?")
+            vals.append(time.time())
         with self._lock:
             self.conn.execute(f"UPDATE chats SET {','.join(sets)} WHERE id=?", (*vals, cid))
             self.conn.commit()

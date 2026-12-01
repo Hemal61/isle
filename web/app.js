@@ -248,10 +248,16 @@ async function send(text) {
         const e = ev.event;
         if (e.type === "tool_call") sub.append(el("div", { class: "small muted" }, `→ ${e.name} ${toolSubtitle(e.name, e.args)}`));
         if (e.type === "tool_result") sub.append(el("div", { class: "small " + (e.is_error ? "err" : "muted") }, `  ${e.is_error ? "✗" : "✓"} ${e.name}`));
+        if (e.type === "usage") {
+          let m = $(".sub-ctx", card);
+          const bar = miniBar(e.used, e.window, `Subagent context: ${Math.round((100 * e.used) / e.window)}%`);
+          bar.classList.add("sub-ctx");
+          if (m) m.replaceWith(bar); else $("summary", card).insertBefore(bar, $(".tstate", card));
+        }
         break;
       }
       case "permission_request": live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
-      case "usage": setRing(ev.used, ev.window); break;
+      case "usage": setRing(ev.used, ev.window, ev.parts); break;
       case "status": setStatus(ev.text); break;
       case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
       case "error": live.append(el("div", { class: "msg error" }, ev.text)); break;
@@ -291,14 +297,50 @@ function setStatus(text) {
   s.textContent = text || "";
   s.classList.toggle("hidden", !text);
 }
-function setRing(used, windowSize) {
+const CTX_PARTS = [
+  ["system", "System prompt", "#7dd3fc"], ["memory", "Memory", "#c4b5fd"], ["tools", "Tools", "#fda4af"],
+  ["summary", "Summary", "#fcd34d"], ["messages", "Messages", "#5eead4"], ["attachments", "Attachments", "#86efac"],
+];
+function ctxColor(pct) { return pct >= 0.85 ? "var(--bad)" : pct >= 0.6 ? "var(--warn)" : "var(--accent)"; }
+function stackedBar(parts, windowSize, cls = "ctx-stack") {
+  const bar = el("div", { class: cls });
+  for (const [k, , color] of CTX_PARTS) {
+    const v = (parts && parts[k]) || 0;
+    if (v > 0) bar.append(el("span", { style: `width:${Math.max(0.5, (100 * v) / windowSize)}%;background:${color}` }));
+  }
+  return bar;
+}
+function miniBar(used, windowSize, title) {
+  const pct = windowSize ? Math.min(1, used / windowSize) : 0;
+  return el("span", { class: "mini-ctx", title: title || `Context ${Math.round(pct * 100)}%` },
+    el("span", { style: `width:${pct * 100}%;background:${ctxColor(pct)}` }));
+}
+function setRing(used, windowSize, parts) {
   if (!windowSize) return;
   const pct = Math.min(1, used / windowSize);
   const fill = $("#ring-fill");
   fill.style.strokeDashoffset = String(94.25 * (1 - pct));
-  fill.style.stroke = pct > 0.85 ? "var(--bad)" : pct > 0.65 ? "var(--warn)" : "var(--accent)";
-  $("#ring-label").textContent = Math.round(pct * 100) + "%";
-  $("#ctx-ring").title = `Context: about ${used.toLocaleString()} of ${windowSize.toLocaleString()} tokens. Click to compact now.`;
+  fill.style.stroke = ctxColor(pct);
+  const ring = $("#ctx-ring");
+  ring.classList.toggle("warm", pct >= 0.6 && pct < 0.85);
+  ring.classList.toggle("hot", pct >= 0.85);
+  ring.classList.remove("bump"); void ring.offsetWidth; ring.classList.add("bump");
+  const label = $("#ring-label");
+  const from = parseInt(label.textContent, 10) || 0, to = Math.round(pct * 100);
+  const t0 = performance.now();
+  const tick = (t) => { const k = Math.min(1, (t - t0) / 500); label.textContent = Math.round(from + (to - from) * k) + "%"; if (k < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  ring.title = "";
+  S.ctx = { used, window: windowSize, parts: parts || (S.ctx && S.ctx.parts) };
+  const pop = $("#ctx-pop");
+  pop.innerHTML = "";
+  pop.append(
+    el("div", { class: "ctx-pop-head" }, el("b", {}, `${to}% of context used`), el("span", { class: "muted" }, ` ~${used.toLocaleString()} / ${windowSize.toLocaleString()} tokens`)),
+    stackedBar(S.ctx.parts, windowSize),
+    el("div", { class: "ctx-legend" }, CTX_PARTS.filter(([k]) => S.ctx.parts && S.ctx.parts[k]).map(([k, name, color]) =>
+      el("div", {}, el("span", { class: "sw", style: `background:${color}` }), `${name}`, el("span", { class: "muted" }, ` ${S.ctx.parts[k].toLocaleString()}`)))),
+    el("div", { class: "small muted" }, pct >= 0.75 ? "Older messages will be summarized soon so the task can keep going." : "Click to summarize older messages now."));
+  if (S.chat) { S.chat.ctx_used = used; S.chat.ctx_window = windowSize; const item = document.querySelector(`#chat-list [data-id="${S.chat.id}"]`); if (item) { const old = $(".mini-ctx", item); const bar = miniBar(used, windowSize); if (old) old.replaceWith(bar); else item.insertBefore(bar, $(".del", item)); } }
 }
 
 /* ---------------------------------------------------------------- chats & projects */
@@ -330,9 +372,10 @@ function renderSidebar() {
   for (const [pid, list] of byProject) {
     if (pid) cl.append(el("div", { class: "group-label" }, (S.projects.find((p) => p.id === pid) || {}).name || "Project"));
     for (const c of list) {
-      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), onclick: () => loadChat(c.id) },
+      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), "data-id": c.id, onclick: () => loadChat(c.id) },
         c.running ? el("span", { class: "dot", title: "running" }) : null,
         el("span", { class: "label" }, c.title),
+        c.ctx_window ? miniBar(c.ctx_used, c.ctx_window) : null,
         el("button", { class: "del", title: "Delete chat", onclick: async (e) => {
           e.stopPropagation();
           if (!confirm(`Delete "${c.title}"? (A backup copy is kept.)`)) return;
@@ -357,7 +400,7 @@ async function loadChat(id, rerender = true) {
   history.replaceState(null, "", `#${id}`);
   showChatMeta();
   if (rerender || !S.running) renderAll();
-  if (data.usage) setRing(data.usage.used, data.usage.window);
+  if (data.usage) setRing(data.usage.used, data.usage.window, data.usage.parts);
   renderSidebar();
 }
 function shortModel(id) { return (id || "").split("/").pop().replace(/-(4|5|6|8)bit$/i, "").replace(/-MXFP4-Q8$/, ""); }
@@ -908,13 +951,13 @@ function bind() {
     if (!S.chat || S.running) return;
     if (!confirm("Start a fresh context? The history stays visible, and the system prompt and memory are kept.")) return;
     const r = await api(`/api/chats/${S.chat.id}/refresh`, { method: "POST" });
-    setRing(r.usage.used, r.usage.window); S.chat.todos = []; renderTodos([]);
+    setRing(r.usage.used, r.usage.window, r.usage.parts); S.chat.todos = []; renderTodos([]);
     $("#messages").append(el("div", { class: "msg notice" }, "Context refreshed. The model starts clean from here (memory kept)."));
   };
   $("#ctx-ring").onclick = async () => {
     if (!S.chat || S.running) return;
     setStatus("Compacting…");
-    try { const r = await api(`/api/chats/${S.chat.id}/compact`, { method: "POST" }); setRing(r.usage.used, r.usage.window); setStatus(r.compacted ? "Compacted older messages into a summary." : "Nothing to compact yet."); setTimeout(() => setStatus(""), 2500); }
+    try { const r = await api(`/api/chats/${S.chat.id}/compact`, { method: "POST" }); setRing(r.usage.used, r.usage.window, r.usage.parts); setStatus(r.compacted ? "Compacted older messages into a summary." : "Nothing to compact yet."); setTimeout(() => setStatus(""), 2500); }
     catch (e) { setStatus(e.message); }
   };
   $("#model-toggle").onclick = async () => {
@@ -940,6 +983,11 @@ function bind() {
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
   $("#model-chip").onclick = openModels;
+  const ringBtn = $("#ctx-ring"), pop = $("#ctx-pop");
+  const showPop = () => { if (S.ctx) pop.classList.remove("hidden"); };
+  const hidePop = () => pop.classList.add("hidden");
+  ringBtn.addEventListener("mouseenter", showPop); ringBtn.addEventListener("focus", showPop);
+  ringBtn.addEventListener("mouseleave", hidePop); ringBtn.addEventListener("blur", hidePop);
   $("#effort").onchange = async (e) => {
     if (!S.chat) await newChat();
     S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { effort: e.target.value } });

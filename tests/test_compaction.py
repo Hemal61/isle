@@ -98,3 +98,23 @@ def test_durable_facts_are_split_out_and_deduplicated() -> None:
     mem = "- (2026-12-01) uses UV not pip\n"
     assert new_facts(["Uses uv, not pip.", "Tests live in tests/"], mem) == ["Tests live in tests/"]
     assert durable_facts("## Durable facts\nnone") == []
+
+
+def test_context_usage_breaks_down_by_part(workdir, paths: Paths) -> None:
+    from iclaude.agent.loop import ATTACH_MARK
+    from iclaude.providers import FakeProvider
+
+    memory = Memory(paths)
+    memory.append("The user likes short answers", "p1")
+    agent = Agent(FakeProvider([]), BUILTIN_TOOLS, AgentConfig(), AgentServices(memory=memory))
+    conv = Conversation(id="c", workdir=workdir, mode="auto", project_id="p1")
+    conv.add({"role": "user", "content": "please read this\n\n" + ATTACH_MARK + "\n- a.txt\n" + "z" * 3500})
+    conv.add(
+        {"role": "assistant", "content": "", "ui_only": True, "kind": "compaction", "summary": "x" * 9999}
+    )
+    u = agent.context_usage(conv)
+    parts = u["parts"]
+    assert u["used"] == sum(parts.values()) and u["window"] == 8192
+    assert parts["attachments"] >= 1000 > parts["messages"]  # the attached text counts as attachments
+    assert parts["memory"] > 0 and parts["tools"] > 0 and parts["system"] > 0
+    assert parts["summary"] == 0  # the UI-only marker is not in the context

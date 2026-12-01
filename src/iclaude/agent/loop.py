@@ -42,6 +42,8 @@ from .guard import check_call
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
 AskPermission = Callable[[dict[str, Any]], Awaitable[bool]]
 
+ATTACH_MARK = "Attached files (saved in the working folder):"
+
 SYSTEM_PROMPT = """You are iClaude, a careful and capable assistant running fully offline on the user's Mac.
 You help with coding, writing, analysis and everyday tasks, and you can act through tools.
 
@@ -185,9 +187,36 @@ class Agent:
     def tool_schemas(self, conv: Conversation) -> list[dict[str, Any]]:
         return [t.schema() for t in self.tools.values()]
 
-    def context_usage(self, conv: Conversation) -> dict[str, int]:
-        used = self.counter.estimate(self.model_messages(conv), self.tool_schemas(conv))
-        return {"used": used, "window": self.provider.context_window}
+    def context_usage(self, conv: Conversation) -> dict[str, Any]:
+        """Tokens in use, and what they are made of (for the context meter)."""
+        r = self.counter.ratio
+        tok = lambda text: int(len(text) / 3.5 * r)  # noqa: E731
+        system_full = self.build_system(conv)
+        memory = self.services.memory.combined(conv.project_id) if self.services.memory is not None else ""
+        tools = json.dumps(self.tool_schemas(conv)) if self.tools else ""
+        messages, attachments = 0, 0
+        for m in conv.messages[conv.context_start :]:
+            if m.get("ui_only"):
+                continue
+            body = (
+                m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content") or "")
+            )
+            if m.get("tool_calls"):
+                body += json.dumps(m["tool_calls"])
+            cut = body.find(ATTACH_MARK) if m.get("role") == "user" else -1
+            if cut >= 0:
+                attachments += tok(body[cut:])
+                body = body[:cut]
+            messages += tok(body) + int(16 / 3.5 * r)
+        parts = {
+            "system": max(0, tok(system_full) - tok(memory)),
+            "memory": tok(memory),
+            "tools": tok(tools),
+            "summary": tok(conv.summary) if conv.summary else 0,
+            "messages": messages,
+            "attachments": attachments,
+        }
+        return {"used": sum(parts.values()), "window": self.provider.context_window, "parts": parts}
 
     # -------------------------------------------------------------- compaction
     async def maybe_compact(self, conv: Conversation, force: bool = False) -> bool:
@@ -287,13 +316,7 @@ class Agent:
             messages = self.model_messages(conv)
             schemas = self.tool_schemas(conv)
             raw_est = int(self.counter.estimate(messages, schemas) / self.counter.ratio)
-            await self.emit(
-                {
-                    "type": "usage",
-                    "used": int(raw_est * self.counter.ratio),
-                    "window": self.provider.context_window,
-                }
-            )
+            await self.emit({"type": "usage", **self.context_usage(conv)})
 
             comp = await self._call_model(messages, schemas)
             if comp is None:  # stopped or failed (already reported)
@@ -302,13 +325,9 @@ class Agent:
             if comp.usage and comp.usage.prompt_tokens:
                 self.counter.calibrate(raw_est, comp.usage.prompt_tokens)
                 self.last_prompt_tokens = comp.usage.prompt_tokens
-                await self.emit(
-                    {
-                        "type": "usage",
-                        "used": comp.usage.prompt_tokens + comp.usage.completion_tokens,
-                        "window": self.provider.context_window,
-                    }
-                )
+                live = self.context_usage(conv)
+                live["used"] = comp.usage.prompt_tokens + comp.usage.completion_tokens
+                await self.emit({"type": "usage", **live})
 
             calls = list(comp.tool_calls)
             if not calls:
@@ -656,7 +675,7 @@ class Agent:
         ]
 
         async def forward(ev: dict[str, Any]) -> None:
-            if ev["type"] in ("tool_call", "tool_result", "status"):
+            if ev["type"] in ("tool_call", "tool_result", "status", "usage"):
                 await self.emit({"type": "subagent", "parent": parent_id, "event": ev})
 
         sub = Agent(

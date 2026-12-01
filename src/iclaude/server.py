@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
+from .agent.loop import ATTACH_MARK
 from .config import MCPServerConfig, Settings
 from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
@@ -685,7 +686,7 @@ def safe_path(chat: Chat, path: str) -> Path:
 
 
 def attachment_note(workdir: Path, rels: list[str]) -> str:
-    parts = ["Attached files (saved in the working folder):"]
+    parts = [ATTACH_MARK]
     for rel in rels:
         p = (workdir / rel).resolve()
         line = f"- {rel}"

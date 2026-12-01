@@ -472,7 +472,10 @@ class Runtime:
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:
-                await run.queue.put({"type": "usage", **run.agent.context_usage(conv)})
+                usage = run.agent.context_usage(conv)
+                with contextlib.suppress(Exception):
+                    self.store.update_chat(chat.id, ctx_used=usage["used"], ctx_window=usage["window"])
+                await run.queue.put({"type": "usage", **usage})
                 await run.queue.put(None)
                 self.runs.pop(chat.id, None)
 
@@ -480,9 +483,13 @@ class Runtime:
         run.task = asyncio.create_task(go())
         return run
 
-    def context_usage(self, chat: Chat) -> dict[str, int]:
+    def context_usage(self, chat: Chat) -> dict[str, Any]:
         agent = self.new_agent(chat=chat)
-        return agent.context_usage(self.conversation(chat))
+        usage = agent.context_usage(self.conversation(chat))
+        if (usage["used"], usage["window"]) != (chat.ctx_used, chat.ctx_window):
+            with contextlib.suppress(Exception):
+                self.store.update_chat(chat.id, ctx_used=usage["used"], ctx_window=usage["window"])
+        return usage
 
     async def compact(self, chat: Chat) -> bool:
         agent = self.new_agent(chat=chat)

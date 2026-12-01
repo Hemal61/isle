@@ -203,3 +203,16 @@ def test_chat_model_columns_are_migrated(paths: Paths) -> None:
     store.update_chat("old", model="m", context=8192, effort="high")
     c = store.get_chat("old")
     assert c is not None and (c.model, c.context, c.effort) == ("m", 8192, "high")
+
+
+def test_meter_updates_are_saved_without_reordering_chats(paths: Paths) -> None:
+    from iclaude.storage import Store
+
+    store = Store(paths)
+    a = store.create_chat("a")
+    store.create_chat("b")
+    before = [c.id for c in store.list_chats()]
+    store.update_chat(a.id, ctx_used=500, ctx_window=8192)
+    assert [c.id for c in store.list_chats()] == before
+    c = store.get_chat(a.id)
+    assert c is not None and (c.ctx_used, c.ctx_window) == (500, 8192)
