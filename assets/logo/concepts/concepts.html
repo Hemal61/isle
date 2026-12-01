@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iClaude logo concepts</title>
+<style>
+  :root { --bg: #0b0d10; --panel: #12151a; --border: #2c333e; --text: #f4f6f8; --muted: #a3acb9; --accent: #5eead4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 1060px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); margin: 0 0 28px; max-width: 70ch; }
+  .concept { border: 1px solid var(--border); border-radius: 18px; background: var(--panel); padding: 22px; margin-bottom: 22px; }
+  .concept h2 { margin: 0 0 4px; font-size: 19px; }
+  .concept h2 span { color: var(--accent); font-weight: 600; margin-right: 8px; }
+  .concept p { margin: 0 0 18px; color: var(--muted); max-width: 72ch; }
+  .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .stage { border-radius: 14px; padding: 18px; display: flex; align-items: flex-end; gap: 22px; flex-wrap: wrap; }
+  .stage.dark { background: #1c1f24; }
+  .stage.light { background: #eceef2; color: #0b0d10; }
+  .stage figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .stage figcaption { font-size: 11.5px; opacity: .65; }
+  .dock { display: flex; gap: 10px; padding: 8px 12px; border-radius: 18px; background: rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+  .stage.light .dock { background: rgba(0,0,0,.08); }
+  .dock .fake { width: 64px; height: 64px; border-radius: 15px; background: linear-gradient(#8a94a6, #586070); opacity: .55; }
+  .tag { display: inline-block; font-size: 12px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; color: var(--muted); margin-right: 6px; }
+  .note { margin-top: 28px; color: var(--muted); font-size: 13.5px; }
+  @media (max-width: 760px) { .rows { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>iClaude logo concepts</h1>
+  <p class="lead">Three original marks in iClaude's own colours: a dark tile, white and teal. Each is shown at Dock size (128 and 64 px) and small sizes (32 and 16 px), on dark and light. Pick one and tell me in the thread. The app icon stays as it is until you choose.</p>
+
+  <section class="concept" data-file="concept-1-lit-i.svg">
+    <h2><span>1</span>Lit i</h2>
+    <p>Keeps the "i". The white stem is you and the work, and the teal dot is a light that switches on when iClaude is thinking. A small curve underneath makes it feel friendly. This is closest to today's icon, so it's the safest step.</p>
+    <div class="rows"></div>
+  </section>
+
+  <section class="concept" data-file="concept-2-loop.svg">
+    <h2><span>2</span>Loop</h2>
+    <p>One unbroken line draws a speech bubble, and its tail curls back in: a conversation that stays on your Mac. The teal dot is the assistant listening. Calm and minimal, and it reads as "chat" at any size.</p>
+    <div class="rows"></div>
+  </section>
+
+  <section class="concept" data-file="concept-3-home-bubble.svg">
+    <h2><span>3</span>Home bubble</h2>
+    <p>A chat bubble with a little roof: an assistant that lives at home, fully offline. The teal light is someone home in the window. The warmest of the three, and the most distinctive in a Dock full of square tiles.</p>
+    <div class="rows"></div>
+  </section>
+
+  <p class="note">All three are new, original artwork for iClaude. None is based on any other company's logo.</p>
+</main>
+<script>
+  for (const sec of document.querySelectorAll(".concept")) {
+    const file = sec.dataset.file;
+    const rows = sec.querySelector(".rows");
+    for (const mode of ["dark", "light"]) {
+      const stage = document.createElement("div");
+      stage.className = "stage " + mode;
+      const fig = (size, label) => `<figure><img src="${file}" width="${size}" height="${size}" alt=""><figcaption>${label}</figcaption></figure>`;
+      stage.innerHTML =
+        fig(128, "128 px") +
+        `<figure><div class="dock"><div class="fake"></div><img src="${file}" width="64" height="64" alt=""><div class="fake"></div></div><figcaption>in the Dock</figcaption></figure>` +
+        fig(32, "32 px") + fig(16, "16 px");
+      rows.append(stage);
+    }
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="iClaude concept 2: Loop">
+  <title>iClaude concept 2: Loop</title>
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#171b22"/>
+      <stop offset="1" stop-color="#0b0d10"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg2)"/>
+  <!-- one unbroken line: a speech bubble whose tail curls back into the teal dot -->
+  <path d="M368 690 C 250 650 214 560 214 470 C 214 330 342 250 512 250 C 682 250 810 330 810 470
+           C 810 610 682 690 512 690 L 452 690 C 420 760 372 790 316 800 C 352 760 368 728 368 690 Z"
+        fill="none" stroke="#f4f6f8" stroke-width="58" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="512" cy="470" r="70" fill="#5eead4"/>
+</svg>
