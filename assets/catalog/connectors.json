@@ -1,0 +1,408 @@
+{
+  "version": 1,
+  "verified": "2026-12-01",
+  "about": "Only entries whose package or URL was checked against an official source (npm, PyPI, the MCP Registry's verified namespaces, or the vendor's own docs). Each has its source link.",
+  "connectors": [
+    {
+      "id": "filesystem",
+      "name": "Filesystem",
+      "letter": "F",
+      "category": "Files & code",
+      "description": "Read, write and search files in a folder you choose.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "{FOLDER}"
+        ]
+      },
+      "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem",
+      "verified": "2026-12-01",
+      "inputs": [
+        {
+          "id": "FOLDER",
+          "label": "Folder it may use",
+          "default": "~/Documents"
+        }
+      ],
+      "note": "Official reference server (MCP project). Needs Node (npx)."
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "letter": "G",
+      "category": "Files & code",
+      "description": "Read and work with a local git repository: status, diffs, log, commits.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "uvx",
+        "args": [
+          "mcp-server-git"
+        ]
+      },
+      "source": "https://pypi.org/project/mcp-server-git/",
+      "verified": "2026-12-01",
+      "note": "Official reference server (MCP project). Runs with uvx."
+    },
+    {
+      "id": "fetch",
+      "name": "Fetch",
+      "letter": "W",
+      "category": "Web",
+      "description": "Fetch a web page and turn it into Markdown for the model.",
+      "kind": "local",
+      "internet": true,
+      "sign_in": "none",
+      "entry": {
+        "command": "uvx",
+        "args": [
+          "mcp-server-fetch"
+        ]
+      },
+      "source": "https://pypi.org/project/mcp-server-fetch/",
+      "verified": "2026-12-01",
+      "note": "Official reference server. Runs on this Mac but reads web pages, so it uses the internet."
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "letter": "T",
+      "category": "Utilities",
+      "description": "Current time and time-zone conversions.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "uvx",
+        "args": [
+          "mcp-server-time"
+        ]
+      },
+      "source": "https://pypi.org/project/mcp-server-time/",
+      "verified": "2026-12-01",
+      "note": "Official reference server (MCP project)."
+    },
+    {
+      "id": "memory",
+      "name": "Memory graph",
+      "letter": "M",
+      "category": "Utilities",
+      "description": "A local knowledge graph the model can store facts in.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-memory"
+        ]
+      },
+      "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-memory",
+      "verified": "2026-12-01",
+      "note": "Official reference server (MCP project). Needs Node (npx)."
+    },
+    {
+      "id": "sequential-thinking",
+      "name": "Sequential thinking",
+      "letter": "S",
+      "category": "Utilities",
+      "description": "Helps the model plan step by step and revise its thinking.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-sequential-thinking"
+        ]
+      },
+      "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-sequential-thinking",
+      "verified": "2026-12-01",
+      "note": "Official reference server (MCP project). Needs Node (npx)."
+    },
+    {
+      "id": "xcode",
+      "name": "Xcode",
+      "letter": "X",
+      "category": "Files & code",
+      "description": "Build, run and inspect your open Xcode project.",
+      "kind": "local",
+      "internet": false,
+      "sign_in": "none",
+      "entry": {
+        "command": "xcrun",
+        "args": [
+          "mcpbridge"
+        ]
+      },
+      "source": "https://developer.apple.com/documentation/xcode/giving-external-agents-access-to-xcode",
+      "verified": "2026-12-01",
+      "note": "Ships with Xcode 26.3+. Turn on Xcode > Settings > Intelligence > Allow External Agents first."
+    },
+    {
+      "id": "shopify-dev",
+      "name": "Shopify Dev",
+      "letter": "S",
+      "category": "Commerce",
+      "description": "Shopify developer docs and API schemas (Admin GraphQL, Functions, Polaris).",
+      "kind": "local",
+      "internet": true,
+      "sign_in": "none",
+      "entry": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@shopify/dev-mcp@latest"
+        ]
+      },
+      "source": "https://shopify.dev/docs/apps/build/devmcp",
+      "verified": "2026-12-01",
+      "note": "Official Shopify server. Runs on this Mac and reads Shopify's docs online. For developers, not store data."
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "letter": "G",
+      "category": "Developer",
+      "description": "Repos, issues, pull requests and Actions.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in or token",
+      "entry": {
+        "type": "http",
+        "url": "https://api.githubcopilot.com/mcp/"
+      },
+      "source": "https://github.com/github/github-mcp-server",
+      "verified": "2026-12-01",
+      "note": "Hosted by GitHub. If sign-in isn't offered to iClaude, edit the server and add a header Authorization: Bearer <personal access token>."
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "letter": "N",
+      "category": "Productivity",
+      "description": "Search and edit your Notion pages and databases.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in",
+      "entry": {
+        "type": "http",
+        "url": "https://mcp.notion.com/mcp"
+      },
+      "source": "https://registry.modelcontextprotocol.io/v0/servers?search=com.notion",
+      "verified": "2026-12-01",
+      "publisher": "com.notion (verified namespace in the MCP Registry)"
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "letter": "L",
+      "category": "Productivity",
+      "description": "Issues, projects and cycles in Linear.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in",
+      "entry": {
+        "type": "http",
+        "url": "https://mcp.linear.app/mcp"
+      },
+      "source": "https://registry.modelcontextprotocol.io/v0/servers?search=app.linear",
+      "verified": "2026-12-01",
+      "publisher": "app.linear (verified namespace in the MCP Registry)"
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "letter": "S",
+      "category": "Communication",
+      "description": "Search and send messages in your Slack workspace.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in",
+      "entry": {
+        "type": "http",
+        "url": "https://mcp.slack.com/mcp"
+      },
+      "source": "https://docs.slack.dev/ai/slack-mcp-server/",
+      "verified": "2026-12-01",
+      "note": "Hosted by Slack. Your workspace admin may need to allow MCP clients."
+    },
+    {
+      "id": "metricool",
+      "name": "Metricool",
+      "letter": "M",
+      "category": "Marketing",
+      "description": "Social media scheduling and analytics.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in",
+      "entry": {
+        "type": "http",
+        "url": "https://ai.metricool.com/mcp"
+      },
+      "source": "https://help.metricool.com/en/article/how-to-connect-metricools-mcp-1364s63/",
+      "verified": "2026-12-01"
+    },
+    {
+      "id": "robinhood-trading",
+      "name": "Robinhood Trading",
+      "letter": "R",
+      "category": "Finance",
+      "description": "Your Robinhood agentic account: portfolio, quotes and orders.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in",
+      "entry": {
+        "type": "http",
+        "url": "https://agent.robinhood.com/mcp/trading"
+      },
+      "source": "https://robinhood.com/us/en/support/articles/onboarding-an-external-agent/",
+      "verified": "2026-12-01",
+      "note": "Can place REAL trades from a dedicated agentic account. Keep every order tool on 'Always ask'."
+    },
+    {
+      "id": "google-gmail",
+      "name": "Gmail",
+      "letter": "G",
+      "category": "Google Workspace",
+      "description": "Search, read and draft email.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "letter": "D",
+      "category": "Google Workspace",
+      "description": "Find and read files in Drive.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://drivemcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "letter": "C",
+      "category": "Google Workspace",
+      "description": "Events and availability.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-docs",
+      "name": "Google Docs",
+      "letter": "D",
+      "category": "Google Workspace",
+      "description": "Read and edit documents.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://docsmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-sheets",
+      "name": "Google Sheets",
+      "letter": "S",
+      "category": "Google Workspace",
+      "description": "Read and edit spreadsheets.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-slides",
+      "name": "Google Slides",
+      "letter": "S",
+      "category": "Google Workspace",
+      "description": "Read and edit presentations.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://slidesmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-chat",
+      "name": "Google Chat",
+      "letter": "C",
+      "category": "Google Workspace",
+      "description": "Spaces and messages.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://chatmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    },
+    {
+      "id": "google-tasks",
+      "name": "Google Tasks",
+      "letter": "T",
+      "category": "Google Workspace",
+      "description": "Task lists.",
+      "kind": "remote",
+      "internet": true,
+      "sign_in": "sign-in (own client ID)",
+      "entry": {
+        "type": "http",
+        "url": "https://tasksmcp.googleapis.com/mcp/v1"
+      },
+      "source": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "verified": "2026-12-01",
+      "note": "Google requires a Google Cloud project with this product's MCP API enabled and your own OAuth client ID; paste it when iClaude asks during sign-in."
+    }
+  ]
+}

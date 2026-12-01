@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from . import __version__
 from .agent.loop import ATTACH_MARK
 from .config import MCPServerConfig, Settings
+from .connectors import fill_inputs, load_catalog, search_registry, with_status
 from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .model_compare import comparison
@@ -103,6 +104,12 @@ class MCPSignIn(BaseModel):
 
 class MCPImport(BaseModel):
     ids: list[str]
+
+
+class ConnectorAdd(BaseModel):
+    id: str
+    name: str = ""
+    inputs: dict[str, str] = {}
 
 
 class MCPNames(BaseModel):
@@ -445,6 +452,38 @@ def create_app(
         known(name)
         await rt.mcp_sign_out(name)
         return mcp_view()
+
+    # ------------------------------------------------------------ connectors
+    @app.get("/api/connectors")
+    async def connectors() -> dict[str, Any]:
+        items = with_status(load_catalog(), rt.settings.mcp_servers, rt.mcp.status())
+        return {"connectors": items, "categories": sorted({c["category"] for c in items})}
+
+    @app.post("/api/connectors/add")
+    async def connector_add(body: ConnectorAdd) -> dict[str, Any]:
+        item = next((c for c in load_catalog() if c["id"] == body.id), None)
+        if item is None:
+            raise HTTPException(404, "Unknown connector.")
+        try:
+            entry = fill_inputs(item["entry"], body.inputs, item.get("inputs", []))
+            servers = parse_servers({(body.name or item["id"]).strip(): entry})
+        except (ValueError, ParseError) as e:
+            raise HTTPException(400, str(e)) from e
+        result = await rt.add_mcp_servers(servers)
+        return {**result, **mcp_view()}
+
+    @app.get("/api/connectors/registry")
+    async def connector_registry(q: str = "") -> dict[str, Any]:
+        """Searches the official MCP Registry. Runs only when you click 'Browse more'."""
+        if len(q.strip()) < 2:
+            raise HTTPException(400, "Type at least 2 letters to search.")
+        try:
+            results = await search_registry(q.strip())
+        except Exception as e:
+            raise HTTPException(
+                502, f"Couldn't reach the MCP Registry ({type(e).__name__}). Are you online?"
+            ) from e
+        return {"results": results}
 
     @app.post("/api/mcp/import/scan")
     async def mcp_import_scan() -> dict[str, Any]:

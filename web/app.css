@@ -429,3 +429,17 @@ details.thinking > summary.shimmer { display: inline-block; }
   transform-origin: 32px 52px; animation: smile 2.4s ease-in-out infinite; }
 @keyframes smile { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.12); } }
 @media (prefers-reduced-motion: reduce) { .thinker .m-smile { animation: none; } }
+
+/* connectors */
+.conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.conn-cat { grid-column: 1 / -1; margin: 8px 0 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.conn-card { display: flex; flex-direction: column; gap: 6px; }
+.conn-letter { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--raised); border: 1px solid var(--border); color: var(--accent); font-weight: 700; }
+.conn-foot { margin-top: auto; }
+.conn-foot .spacer { flex: 1; }
+.badge.warn-badge { color: var(--warn); border-color: var(--warn); }
+.small.ok { color: var(--good); }
+.mcp-list.hidden { display: none; }
+
+#modal-body > * { flex-shrink: 0; }

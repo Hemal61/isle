@@ -485,6 +485,93 @@ function showChatMeta() {
   if (!c) setRing(0, 1);
 }
 
+/* ---------------------------------------------------------------- connectors */
+async function openConnectors() {
+  const q = el("input", { type: "text", class: "search", placeholder: "Search connectors", "aria-label": "Search connectors" });
+  const cat = el("select", { "aria-label": "Category" }, el("option", { value: "" }, "All categories"));
+  let filter = "all";
+  const filters = el("div", { class: "mcp-tabs" });
+  const grid = el("div", { class: "conn-grid" });
+  const msg = el("div", { class: "small muted", role: "status" });
+  let data = null;
+  const signLabel = (c) => c.sign_in === "none" ? null : el("span", { class: "badge" }, "🔑 " + c.sign_in);
+  const kindBadge = (c) => c.kind === "remote" ? el("span", { class: "badge net" }, "🌐 internet") : c.internet ? el("span", { class: "badge net", title: "Runs on this Mac but reaches the web" }, "local · uses web") : el("span", { class: "badge local" }, "local");
+  async function add(c, fromRegistry) {
+    if (c.id === "robinhood-trading" && !confirm("Robinhood Trading can place real trades. iClaude will add it switched off, and you should keep every order tool on 'Always ask'. Continue?")) return;
+    const inputs = {};
+    for (const i of c.inputs || []) {
+      const v = prompt(`${c.name}: ${i.label}`, i.default || "");
+      if (v === null) return;
+      inputs[i.id] = v;
+    }
+    try {
+      const r = fromRegistry
+        ? await api("/api/mcp/servers", { method: "POST", body: { name: c.name.replace(/[^\w.-]+/g, "-").slice(0, 40), entry: c.entry } })
+        : await api("/api/connectors/add", { method: "POST", body: { id: c.id, inputs } });
+      msg.textContent = r.added.length ? `Added ${r.added.join(", ")}. It's off until you review and turn it on in MCP servers.` : `Skipped: a server named ${r.skipped.join(", ")} already exists.`;
+      if (!fromRegistry) await load();
+    } catch (e) { msg.textContent = e.message; }
+  }
+  function card(c, fromRegistry) {
+    const state = c.installed ? el("span", { class: "small " + (c.status === "connected" ? "ok" : "muted") }, c.status === "connected" ? "✓ connected" : c.status === "needs_auth" ? "needs sign-in" : c.enabled ? c.status : "added (off)") : null;
+    return el("div", { class: "card conn-card" },
+      el("div", { class: "mcp-top" }, el("span", { class: "conn-letter" }, c.letter || c.name[0].toUpperCase()), el("b", {}, c.name)),
+      el("div", { class: "small" }, c.description || ""),
+      el("div", { class: "row" }, kindBadge(c), fromRegistry ? el("span", { class: "badge warn-badge" }, "community, unverified") : signLabel(c)),
+      c.note ? el("div", { class: "small muted" }, c.note) : null,
+      el("div", { class: "row conn-foot" },
+        c.source ? el("a", { class: "small", href: c.source, target: "_blank", rel: "noopener" }, fromRegistry ? "source" : "verified source ↗") : null,
+        el("span", { class: "spacer" }),
+        state || el("button", { class: "primary", onclick: () => add(c, fromRegistry) }, "Add")));
+  }
+  function draw() {
+    grid.innerHTML = "";
+    const text = q.value.toLowerCase();
+    const items = data.connectors.filter((c) =>
+      (!cat.value || c.category === cat.value) &&
+      (filter === "all" || (filter === "installed" && c.installed) || (filter === "signin" && c.sign_in !== "none")) &&
+      (!text || (c.name + " " + c.description + " " + c.category).toLowerCase().includes(text)));
+    if (!items.length) grid.append(el("div", { class: "muted small" }, "Nothing matches."));
+    let lastCat = null;
+    for (const c of items.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))) {
+      if (c.category !== lastCat) { grid.append(el("h3", { class: "conn-cat" }, c.category)); lastCat = c.category; }
+      grid.append(card(c, false));
+    }
+  }
+  async function load() { data = await api("/api/connectors"); if (cat.options.length === 1) for (const k of data.categories) cat.append(el("option", { value: k }, k)); draw(); }
+  for (const [k, label] of [["all", "All"], ["installed", "Installed"], ["signin", "Needs sign-in"]])
+    filters.append(el("button", { class: "tab" + (k === "all" ? " active" : ""), "data-k": k, onclick: (e) => { filter = k; filters.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.k === k)); draw(); } }, label));
+  q.oninput = () => data && draw(); cat.onchange = () => data && draw();
+
+  // Browse more: the official MCP Registry, only on click (uses the internet)
+  const rq = el("input", { type: "text", class: "search", placeholder: "e.g. postgres, figma, weather", "aria-label": "Search the MCP Registry" });
+  const rgrid = el("div", { class: "conn-grid" });
+  const rbtn = el("button", { onclick: async () => {
+    rbtn.disabled = true; rgrid.innerHTML = ""; rgrid.append(el("div", { class: "muted small" }, "Searching the MCP Registry…"));
+    try {
+      const r = await api(`/api/connectors/registry?q=${encodeURIComponent(rq.value)}`);
+      rgrid.innerHTML = "";
+      if (!r.results.length) rgrid.append(el("div", { class: "muted small" }, "No results."));
+      for (const c of r.results) rgrid.append(card(c, true));
+    } catch (e) { rgrid.innerHTML = ""; msg.textContent = e.message; }
+    rbtn.disabled = false;
+  } }, "Search the MCP Registry (uses the internet)");
+  const catalogPane = el("div", { class: "mcp-list" }, el("div", { class: "row" }, q, cat, filters), grid);
+  const browsePane = el("div", { class: "mcp-list hidden" },
+    el("div", { class: "small muted" }, "Listings from the official MCP Registry. Anyone can publish there, so treat results as community and unverified: check the source before you add one. Added servers stay off until you review them."),
+    el("div", { class: "row" }, rq, rbtn), rgrid);
+  const tabs = el("div", { class: "mcp-tabs" });
+  for (const [k, label, pane] of [["catalog", "Verified catalog", catalogPane], ["browse", "Browse more", browsePane]])
+    tabs.append(el("button", { class: "tab" + (k === "catalog" ? " active" : ""), "data-k": k, onclick: () => {
+      tabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.k === k));
+      catalogPane.classList.toggle("hidden", k !== "catalog"); browsePane.classList.toggle("hidden", k !== "browse");
+    } }, label));
+  modal("Connectors",
+    el("div", { class: "small muted" }, "Give iClaude more tools. Every catalog entry was checked against an official source (linked). New connectors are added switched off: you review them in MCP servers, then sign in if needed."),
+    tabs, msg, catalogPane, browsePane);
+  await load();
+}
+
 /* ---------------------------------------------------------------- statistics */
 const SERIES = [["prompt", "Prompt"], ["completion", "Completion"], ["reasoning", "Reasoning"]];
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -1160,6 +1247,7 @@ function bind() {
   $("#open-settings").onclick = openSettings;
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
+  $("#open-connectors").onclick = openConnectors;
   $("#open-stats").onclick = openStats;
   $("#model-chip").onclick = openModels;
   const ringBtn = $("#ctx-ring"), pop = $("#ctx-pop");
