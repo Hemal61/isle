@@ -216,3 +216,16 @@ def test_meter_updates_are_saved_without_reordering_chats(paths: Paths) -> None:
     assert [c.id for c in store.list_chats()] == before
     c = store.get_chat(a.id)
     assert c is not None and (c.ctx_used, c.ctx_window) == (500, 8192)
+
+
+def test_every_catalog_model_has_a_sourced_comparison_line() -> None:
+    from iclaude.model_compare import comparison
+    from iclaude.models import CATALOG
+
+    for c in CATALOG:
+        comp = comparison(c.repo)
+        assert comp is not None, c.repo
+        assert comp["source"].startswith("https://") and comp["tier"]
+        if comp["benchmark"]:
+            assert comp["score"]
+    assert comparison("someone/unknown-model") is None

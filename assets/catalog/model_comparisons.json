@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "checked": "2026-12-01",
+  "about": "Only numbers copied from the model card or the vendor's own announcement. 'vendor_reported' means the maker ran the test; independent results can differ.",
+  "models": {
+    "mlx-community/Qwen3.8-27B-4bit": {
+      "tier": "about Claude Opus 4.6 level on agentic coding, by Qwen's own tests",
+      "benchmark": "SWE-bench Pro",
+      "score": "61.7",
+      "vendor_reported": true,
+      "detail": "Qwen's table: SWE-bench Pro 61.7 vs Opus 4.6 Max 53.4; Terminal-Bench 2.1 73.0 vs 78.2 (Qwen re-ran baselines with its own harness).",
+      "source": "https://huggingface.co/Qwen/Qwen3.8-27B"
+    },
+    "mlx-community/Qwen3.6-27B-4bit": {
+      "tier": "a little below Claude Opus 4.5 on coding",
+      "benchmark": "SWE-bench Verified",
+      "score": "77.2",
+      "vendor_reported": true,
+      "detail": "Qwen's table: 77.2 vs Claude 4.5 Opus 80.9 on SWE-bench Verified.",
+      "source": "https://huggingface.co/Qwen/Qwen3.6-27B"
+    },
+    "mlx-community/Qwen3.6-35B-A3B-4bit": {
+      "tier": "below Claude Opus 4.5 on coding, but fast",
+      "benchmark": "SWE-bench Verified",
+      "score": "73.4",
+      "vendor_reported": true,
+      "detail": "Qwen's table: 73.4 vs Claude 4.5 Opus 80.9 on SWE-bench Verified.",
+      "source": "https://huggingface.co/Qwen/Qwen3.6-27B"
+    },
+    "mlx-community/gpt-oss-20b-MXFP4-Q8": {
+      "tier": "about OpenAI o3-mini on common benchmarks",
+      "benchmark": null,
+      "score": null,
+      "vendor_reported": true,
+      "detail": "OpenAI: gpt-oss-20b 'delivers similar results to OpenAI o3-mini on common benchmarks'.",
+      "source": "https://openai.com/index/introducing-gpt-oss/"
+    },
+    "mlx-community/gemma-4-31b-it-4bit": {
+      "tier": "No verified frontier comparison",
+      "benchmark": "GPQA Diamond",
+      "score": "84.3%",
+      "vendor_reported": true,
+      "detail": "Google reports GPQA Diamond 84.3%, LiveCodeBench v6 80.0%, AIME 2026 89.2%, but does not compare it to frontier models.",
+      "source": "https://huggingface.co/google/gemma-4-31b-it"
+    },
+    "mlx-community/gemma-4-26b-a4b-it-4bit": {
+      "tier": "No verified frontier comparison",
+      "benchmark": "GPQA Diamond",
+      "score": "82.3%",
+      "vendor_reported": true,
+      "detail": "Google reports GPQA Diamond 82.3%, LiveCodeBench v6 77.1%, AIME 2026 88.3%, but does not compare it to frontier models.",
+      "source": "https://huggingface.co/google/gemma-4-26b-a4b-it"
+    },
+    "mlx-community/Qwen3-Coder-Next-4bit": {
+      "tier": "No verified comparison",
+      "benchmark": null,
+      "score": null,
+      "vendor_reported": false,
+      "detail": "Qwen's card only says it performs like models with 10–20x more active parameters; its scores are in an image, not text.",
+      "source": "https://huggingface.co/Qwen/Qwen3-Coder-Next"
+    }
+  }
+}

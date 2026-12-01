@@ -878,7 +878,12 @@ async function openModels() {
   const chatCtx = S.chat && S.chat.context;
   let data = null;
   const fitBadge = (f) => f ? el("span", { class: "fit " + f.level, title: f.message }, { green: "fits", amber: "tight", red: "won't fit", loaded: "loaded" }[f.level]) : el("span", { class: "small muted" }, "size unknown");
-  const compareLine = (c) => c ? el("div", { class: "compare" }, "Comparable to: ", el("b", {}, c.tier), " ", el("a", { href: c.source, target: "_blank", rel: "noopener" }, `(${c.benchmark} ${c.score}${c.vendor_reported ? ", vendor-reported" : ""})`)) : el("div", { class: "compare muted" }, "No verified comparison");
+  const compareLine = (c) => {
+    if (!c) return el("div", { class: "compare muted" }, "Comparable to: no verified comparison");
+    const nums = c.benchmark ? `${c.benchmark} ${c.score}` : "source";
+    return el("div", { class: "compare", title: c.detail || "" }, c.tier.startsWith("No verified") ? "" : "Comparable to: ", el("b", {}, c.tier), " ",
+      el("a", { href: c.source, target: "_blank", rel: "noopener" }, `(${nums}${c.vendor_reported ? ", vendor-reported" : ""})`));
+  };
 
   async function choose(m, makeDefault) {
     const f = m.fit;
