@@ -422,3 +422,10 @@ details.thinking > summary.shimmer { display: inline-block; }
   .tool.running .tstate.run::before, .tool.subagent.running .tname::after { animation: none; }
   .shimmer { color: var(--muted); background: none; }
 }
+
+/* Lit i mark */
+.logo-smile { fill: none; stroke: var(--accent); stroke-width: 34; stroke-linecap: round; }
+.thinker .m-smile { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; opacity: .9;
+  transform-origin: 32px 52px; animation: smile 2.4s ease-in-out infinite; }
+@keyframes smile { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.12); } }
+@media (prefers-reduced-motion: reduce) { .thinker .m-smile { animation: none; } }

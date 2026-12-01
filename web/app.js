@@ -182,10 +182,11 @@ const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-
 const THINK_WORDS = ["Thinking", "Working it out", "Planning the next step", "Connecting the pieces", "Checking the details", "Weighing options"];
 function thinker() {
   const svg = `<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
-    <rect class="m-bg" x="4" y="4" width="56" height="56" rx="16"/>
-    <circle class="m-halo" cx="32" cy="20" r="11"/>
-    <circle class="m-dot" cx="32" cy="20" r="5.5"/>
-    <rect class="m-stem" x="28.2" y="29" width="7.6" height="24" rx="3.8"/></svg>`;
+    <rect class="m-bg" x="4" y="4" width="56" height="56" rx="14"/>
+    <circle class="m-halo" cx="32" cy="20.5" r="11"/>
+    <circle class="m-dot" cx="32" cy="20.5" r="5.4"/>
+    <rect class="m-stem" x="28.2" y="29.5" width="7.6" height="18.5" rx="3.8"/>
+    <path class="m-smile" d="M23.5 51 Q32 55.5 40.5 51"/></svg>`;
   const wrap = el("div", { class: "thinker", role: "status", "aria-live": "polite" });
   wrap.innerHTML = svg;
   const words = el("span", { class: "shimmer" }, THINK_WORDS[0] + "…");
