@@ -41,7 +41,7 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 echo "=== \$(date) launching iClaude" >> "\$LOG"
-exec uv run --offline iclaude >> "\$LOG" 2>&1
+exec uv run --offline --extra desktop iclaude >> "\$LOG" 2>&1
 SCRIPT
 chmod +x "$APP/Contents/MacOS/iClaude"
 # Refresh the Finder icon cache for this bundle.
