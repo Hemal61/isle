@@ -8,8 +8,10 @@ import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -18,15 +20,38 @@ from .config import ModelConfig
 Status = Literal["off", "loading", "ready", "error"]
 
 
+def served_model(port: int) -> str | None:
+    """The model an mlx_lm.server on this port was started with (from its command line).
+
+    mlx_lm.server loads whatever model a request names, so iClaude must never send a different
+    model to a server another app started (for example Pattern Tutor's): it would load a second
+    model inside that app's process."""
+    from .hardware import _run, parse_model_processes
+
+    for proc in parse_model_processes(_run(["ps", "-axo", "pid=,rss=,command="])):
+        if proc.kind == "mlx_lm" and proc.port == port:
+            return proc.model
+    return None
+
+
+def _port(url: str) -> int:
+    u = urlsplit(url)
+    return u.port or (443 if u.scheme == "https" else 80)
+
+
 class ModelManager:
-    def __init__(self, cfg: ModelConfig, log_dir: Path) -> None:
+    def __init__(
+        self, cfg: ModelConfig, log_dir: Path, served: Callable[[int], str | None] = served_model
+    ) -> None:
         self.cfg = cfg
+        self.served = served
         self.log_dir = log_dir
         self.proc: subprocess.Popen[bytes] | None = None
         self.status: Status = "off"
         self.detail = ""
         self._task: asyncio.Task[None] | None = None
         self._log = None
+        self.shared = False  # True when another app's server is being used (never stopped by us)
 
     def info(self) -> dict[str, object]:
         return {
@@ -35,8 +60,12 @@ class ModelManager:
             "model": self.cfg.model,
             "provider": self.cfg.name,
             "managed": self.cfg.manage,
+            "shared": self.shared,
             "context_window": self.cfg.context_window,
         }
+
+    def own_pid(self) -> int | None:
+        return self.proc.pid if self.proc and self.proc.poll() is None else None
 
     async def _reachable(self) -> bool:
         try:
@@ -51,7 +80,16 @@ class ModelManager:
             return
         if await self._reachable():
             # Something is already serving on that address (you started it yourself, or Ollama).
+            other = self.served(_port(self.cfg.base_url))
+            if other and other != self.cfg.model:
+                self.status = "error"
+                self.detail = (
+                    f"Another app's model server on port {_port(self.cfg.base_url)} has {other} loaded. "
+                    "iClaude won't send it a different model."
+                )
+                return
             self.status, self.detail = "ready", "Using a model server that was already running."
+            self.shared = True
             return
         if not self.cfg.manage:
             self.status, self.detail = "error", f"No model server answering at {self.cfg.base_url}."

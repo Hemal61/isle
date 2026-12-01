@@ -10,6 +10,7 @@ import secrets
 import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +24,8 @@ from . import __version__
 from .config import MCPServerConfig, Settings
 from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
+from .model_compare import comparison
+from .models import CATALOG, scan_local, scan_servers
 from .runtime import APP_DIR, Runtime
 from .storage import Chat
 from .updates import UpdateChecker, build_task
@@ -44,6 +47,18 @@ class ChatPatch(BaseModel):
     project_id: str | None = None
     workdir: str | None = None
     mode: str | None = None
+    model: str | None = None
+    context: int | None = None
+    effort: str | None = None
+
+
+class ModelPick(BaseModel):
+    model: str
+    context: int = 0
+
+
+class DownloadBody(BaseModel):
+    repo: str
 
 
 class SendBody(BaseModel):
@@ -199,7 +214,78 @@ def create_app(
             "skills": [{"name": s.name, "description": s.description} for s in rt.skills.list()],
             "data_dir": str(rt.paths.home),
             "running": list(rt.runs),
+            "memory": rt.memory_state,
+            "download": rt.downloader.progress(),
         }
+
+    # ---------------------------------------------------------------- models
+    @app.get("/api/models")
+    async def models_list(context: int = 0) -> dict[str, Any]:
+        """Everything on this Mac, what's running, the catalog, and whether each fits right now."""
+        local = await asyncio.to_thread(scan_local)
+        served = await scan_servers()
+        rt.known_models = {m.id: m for m in [*local, *served]}
+        mem = await asyncio.to_thread(rt.read_memory)
+        ctx = context or rt.context_for(None)
+
+        def with_fit(model_id: str, d: dict[str, Any]) -> dict[str, Any]:
+            fit = rt.fit_for(model_id, ctx, mem)
+            d["fit"] = asdict(fit) if fit else None
+            d["compare"] = comparison(model_id)
+            return d
+
+        have = {m.id for m in local}
+        return {
+            "context": ctx,
+            "default": rt.model_id_for(None),
+            "active": rt.model.info(),
+            "memory": mem.to_json(),
+            "local": [with_fit(m.id, m.to_json()) for m in local],
+            "served": [with_fit(m.id, m.to_json()) for m in served],
+            "catalog": [
+                with_fit(
+                    c.repo,
+                    {
+                        "id": c.repo,
+                        "name": c.label,
+                        "note": c.note,
+                        "size_gb": round(c.weights / 2**30, 1),
+                        "downloaded": c.repo in have,
+                        "vision": c.vision,
+                    },
+                )
+                for c in CATALOG
+            ],
+            "download": rt.downloader.progress(),
+        }
+
+    @app.post("/api/models/fit")
+    async def model_fit(body: ModelPick) -> dict[str, Any]:
+        fit = await asyncio.to_thread(rt.fit_for, body.model, body.context or rt.context_for(None))
+        return {"fit": asdict(fit) if fit else None}
+
+    @app.post("/api/models/default")
+    async def model_default(body: ModelPick) -> dict[str, Any]:
+        new = rt.settings.model_copy(update={"default_model": body.model, "default_context": body.context})
+        await rt.apply_settings(new)
+        return {"default": rt.model_id_for(None), "context": rt.context_for(None)}
+
+    @app.post("/api/models/download")
+    async def model_download(body: DownloadBody) -> dict[str, Any]:
+        """Only ever called from your click on a Download button."""
+        entry = next((c for c in CATALOG if c.repo == body.repo), None)
+        if entry is None:
+            raise HTTPException(400, "Only models from the recommended list can be downloaded here.")
+        try:
+            rt.downloader.start(entry.repo, entry.weights)
+        except (RuntimeError, ValueError) as e:
+            raise HTTPException(400, str(e)) from e
+        return {"download": rt.downloader.progress()}
+
+    @app.post("/api/models/download/cancel")
+    async def model_download_cancel() -> dict[str, Any]:
+        rt.downloader.cancel()
+        return {"download": rt.downloader.progress()}
 
     @app.post("/api/model/{action}")
     async def model_action(action: str) -> dict[str, Any]:
@@ -443,6 +529,10 @@ def create_app(
         fields = body.model_dump(exclude_none=True)
         if "mode" in fields and fields["mode"] not in ("ask", "auto", "readonly"):
             raise HTTPException(400, "mode must be ask, auto or readonly")
+        if "effort" in fields and fields["effort"] not in ("", "low", "medium", "high", "max"):
+            raise HTTPException(400, "effort must be low, medium, high or max")
+        if "context" in fields and not (0 <= fields["context"] <= 1_048_576):
+            raise HTTPException(400, "context out of range")
         if "workdir" in fields:
             p = Path(fields["workdir"]).expanduser()
             p.mkdir(parents=True, exist_ok=True)

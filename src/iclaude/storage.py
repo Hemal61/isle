@@ -55,6 +55,9 @@ class Chat:
     todos: list[dict[str, Any]] = field(default_factory=list)
     created: float = 0.0
     updated: float = 0.0
+    model: str = ""  # "" = the default model
+    context: int = 0  # 0 = the model's default context window
+    effort: str = ""  # "" = the default effort
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -68,7 +71,19 @@ class Store:
         self.conn = sqlite3.connect(paths.db, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns that newer versions need, keeping every existing chat."""
+        have = {r["name"] for r in self.conn.execute("PRAGMA table_info(chats)").fetchall()}
+        for col, ddl in (
+            ("model", "TEXT NOT NULL DEFAULT ''"),
+            ("context", "INTEGER NOT NULL DEFAULT 0"),
+            ("effort", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col not in have:
+                self.conn.execute(f"ALTER TABLE chats ADD COLUMN {col} {ddl}")
 
     # ---- projects -------------------------------------------------------
     def create_project(self, name: str, folder: str | None = None) -> dict[str, Any]:
@@ -133,7 +148,18 @@ class Store:
         return [self._row_to_chat(r) for r in rows]
 
     def update_chat(self, cid: str, **fields: Any) -> None:
-        allowed = {"title", "project_id", "workdir", "mode", "summary", "context_start", "todos"}
+        allowed = {
+            "title",
+            "project_id",
+            "workdir",
+            "mode",
+            "summary",
+            "context_start",
+            "todos",
+            "model",
+            "context",
+            "effort",
+        }
         sets, vals = [], []
         for k, v in fields.items():
             if k not in allowed:

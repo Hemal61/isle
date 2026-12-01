@@ -46,6 +46,7 @@
         <button class="workdir" id="workdir" title="Working folder: tools can only act here unless you approve"></button>
       </div>
       <div class="top-actions">
+        <button class="model-chip" id="model-chip" title="Choose the model for this chat"><span class="fit-dot" id="model-chip-dot"></span><span id="model-chip-label">Model</span> ▾</button>
         <select id="mode" title="Permission mode">
           <option value="ask">Ask every time</option>
           <option value="auto">Auto in folder</option>
@@ -84,6 +85,7 @@
 
     <div id="composer-wrap">
       <div id="todo-panel" class="hidden"></div>
+      <div id="mem-warning" class="hidden" role="alert"></div>
       <div id="status-line" class="hidden"></div>
       <div id="composer">
         <div id="attach-list"></div>

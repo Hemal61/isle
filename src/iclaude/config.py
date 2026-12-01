@@ -57,6 +57,10 @@ class ModelConfig(BaseModel):
     temperature: float = 0.6
     startup_timeout_s: int = 600
     extra_body: dict[str, Any] = Field(default_factory=dict)
+    # Swapping models: iClaude runs its own mlx_lm.server on this port, never on another app's.
+    swap_port: int = 8081
+    server_bin: str = "~/.local/bin/mlx_lm.server"
+    thinking_switch: bool = True  # send chat_template_kwargs.enable_thinking per request (Qwen, etc.)
 
 
 class AgentConfig(BaseModel):
@@ -184,6 +188,9 @@ class Settings(BaseModel):
     models: list[ModelConfig] = Field(default_factory=list)  # extra saved providers to switch between
     agent: AgentConfig = Field(default_factory=AgentConfig)
     default_permission_mode: PermissionMode = "ask"
+    default_model: str = ""  # model id for new chats ("" = the model above)
+    default_context: int = 0  # context for new chats (0 = the model's context_window)
+    default_effort: str = "medium"
     # Saved as "mcpServers", the key other AI apps use. The old "mcp_servers" key is still read.
     mcp_servers: dict[str, MCPServerConfig] = Field(
         default_factory=dict,

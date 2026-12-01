@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,12 +14,14 @@ from typing import Any
 import httpx
 
 from .agent import Agent, AgentServices, Conversation
-from .config import MCPServerConfig, Paths, Settings, save_settings
+from .config import MCPServerConfig, ModelConfig, Paths, Settings, save_settings
+from .hardware import MemorySnapshot, read_memory
 from .mcp_auth import OAuthManager, PendingSignIn, TokenStore
 from .mcp_client import MCPManager, default_client
 from .mcp_import import Found, for_adding, unmask
 from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
+from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, scan_local
 from .providers import OpenAICompatProvider, Provider
 from .secrets_store import SecretStore, default_store
 from .skills import SkillLibrary
@@ -44,6 +48,7 @@ class Run:
     permissions: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     always_allow: set[str] = field(default_factory=set)
     pending_tools: dict[str, str] = field(default_factory=dict)
+    model_key: str = ""
 
 
 class Runtime:
@@ -78,6 +83,14 @@ class Runtime:
         self.provider: Provider = provider or OpenAICompatProvider(settings.model)
         self.runs: dict[str, Run] = {}
         self._backup_task: asyncio.Task[None] | None = None
+        # models: discovery, pre-flight checks, swapping, downloads and the memory watch
+        self.read_memory: Callable[[], MemorySnapshot] = read_memory
+        self.known_models: dict[str, LocalModel] = {}
+        hub = Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache" / "huggingface" / "hub")
+        self.downloader = Downloader(hub, paths.logs)
+        self.memory_state: dict[str, Any] = {"pressure": "normal"}
+        self._mem_task: asyncio.Task[None] | None = None
+        self._swap_lock = asyncio.Lock()
 
     # ---------------------------------------------------------------- lifecycle
     async def startup(self) -> None:
@@ -86,6 +99,7 @@ class Runtime:
         # MCP servers connect in the background so a slow one never holds up the app.
         self._mcp_task = asyncio.create_task(self.mcp.start_all())
         if self.manage_model:
+            self._mem_task = asyncio.create_task(self._watch_memory())
             await self.model.start()
         elif self._fixed_provider is not None:
             self.model.status, self.model.detail = "ready", "Test provider."
@@ -99,6 +113,9 @@ class Runtime:
             self.store.backup(self.settings.backup_keep)
         if self._mcp_task and not self._mcp_task.done():
             self._mcp_task.cancel()
+        if self._mem_task:
+            self._mem_task.cancel()
+        self.downloader.cancel()
         await self.mcp.stop_all()
         if self.manage_model:
             await self.model.stop()
@@ -248,6 +265,138 @@ class Runtime:
         if name in self.mcp.states:
             await self.mcp.connect(name)
 
+    # ----------------------------------------------------------------- models
+    async def _watch_memory(self) -> None:
+        """Every few seconds: how much memory is left, and is macOS under pressure?"""
+        while True:
+            with contextlib.suppress(Exception):
+                snap = await asyncio.to_thread(self.read_memory)
+                self.memory_state = {
+                    "pressure": snap.pressure,
+                    "available_gb": round(snap.available / 2**30, 1),
+                    "swap_used_gb": round(snap.swap_used / 2**30, 1),
+                }
+            await asyncio.sleep(5)
+
+    def model_id_for(self, chat: Chat | None) -> str:
+        return (chat.model if chat else "") or self.settings.default_model or self.settings.model.model
+
+    def context_for(self, chat: Chat | None) -> int:
+        return (
+            (chat.context if chat else 0)
+            or self.settings.default_context
+            or self.settings.model.context_window
+        )
+
+    def model_cfg_for(self, chat: Chat | None) -> ModelConfig:
+        """The model a chat runs on. The configured model keeps its own settings; any other one
+        either comes from an app that already serves it, or runs in iClaude's own server."""
+        base = self.settings.model
+        want, ctx = self.model_id_for(chat), self.context_for(chat)
+        if want == base.model:
+            return base.model_copy(update={"context_window": ctx})
+        lm = self.known_models.get(want)
+        if lm is not None and lm.base_url:
+            return base.model_copy(
+                update={
+                    "name": lm.source,
+                    "model": want,
+                    "base_url": lm.base_url,
+                    "manage": False,
+                    "context_window": ctx,
+                    "thinking_switch": False,
+                }
+            )
+        path = lm.path if lm is not None and lm.source == "lmstudio" else want
+        port = base.swap_port
+        return base.model_copy(
+            update={
+                "name": want.split("/")[-1],
+                "model": path,
+                "base_url": f"http://127.0.0.1:{port}/v1",
+                "manage": True,
+                "command": [base.server_bin, "--model", path, "--host", "127.0.0.1", "--port", str(port)],
+                "context_window": ctx,
+            }
+        )
+
+    def model_facts(self, model_id: str) -> tuple[int, KVParams] | None:
+        """Weights size and attention layout, from the disk (or the catalog before a download)."""
+        lm = self.known_models.get(model_id)
+        if lm is None:
+            for m in scan_local():
+                self.known_models.setdefault(m.id, m)
+            lm = self.known_models.get(model_id)
+        if lm is not None and lm.weights:
+            return lm.weights, lm.kv
+        for c in CATALOG:
+            if c.repo == model_id:
+                return c.weights, c.kv
+        return None
+
+    def fit_for(self, model_id: str, context: int, mem: MemorySnapshot | None = None) -> Fit | None:
+        facts = self.model_facts(model_id)
+        if facts is None:
+            return None
+        mem = mem or self.read_memory()
+        own = self.model.own_pid()
+        loaded_by = ""
+        for srv in mem.servers:
+            if srv.model == model_id:
+                loaded_by = "iClaude" if srv.pid == own else f"another app's server on port {srv.port}"
+        own_rss = sum(s.rss for s in mem.servers if s.pid == own) if own else 0
+        weights, kv = facts
+        return check_fit(
+            weights, kv, context, mem, own_rss=own_rss, own_pids=(own,) if own else (), loaded_by=loaded_by
+        )
+
+    def preflight(self, cfg: ModelConfig) -> str | None:
+        """Right before loading: None if it may start, otherwise the reason it may not."""
+        if not cfg.manage:
+            return None
+        fit = self.fit_for(cfg.model, cfg.context_window)
+        if fit is not None and fit.level == "red":
+            return fit.message
+        return None
+
+    async def ensure_model(self, cfg: ModelConfig, say: Callable[[str], Awaitable[None]]) -> str | None:
+        """Make sure ``cfg``'s model is loaded and ready. Returns an error message, or None."""
+        if self._fixed_provider is not None or not self.manage_model:
+            return None
+        async with self._swap_lock:
+            cur = self.model.cfg
+            same = cur.model == cfg.model and cur.base_url == cfg.base_url
+            if not same or self.model.status in ("off", "error"):
+                busy = [cid for cid, r in self.runs.items() if r.model_key and r.model_key != cfg.model]
+                if not same and busy:
+                    return (
+                        "Another chat is still running on a different model. Wait for it, or stop it, first."
+                    )
+                problem = await asyncio.to_thread(self.preflight, cfg)
+                if problem:
+                    return problem
+                if not same:
+                    await say(f"Switching model to {cfg.name}…")
+                    await self.model.stop()  # only ever stops iClaude's own server
+                    self.model = ModelManager(cfg, self.paths.logs)
+                    self.provider = OpenAICompatProvider(cfg)
+                await self.model.start()
+        waited = 0
+        while self.model.status == "loading":
+            if waited % 10 == 0:
+                await say(f"Loading {cfg.name} into memory… ({waited}s)")
+            await asyncio.sleep(1)
+            waited += 1
+        if self.model.status != "ready":
+            return self.model.detail or "The model did not start."
+        return None
+
+    def provider_for(self, chat: Chat | None) -> Provider:
+        if self._fixed_provider is not None:
+            return self._fixed_provider
+        cfg = self.model_cfg_for(chat)
+        return OpenAICompatProvider(cfg)
+
     # ------------------------------------------------------------------- agents
     def tools(self) -> list[Tool]:
         return [*BUILTIN_TOOLS, *self.mcp.tools()]
@@ -267,7 +416,7 @@ class Runtime:
         conv.on_state = lambda s, i: self.store.update_chat(chat.id, summary=s, context_start=i)
         return conv
 
-    def new_agent(self, run: Run | None = None) -> Agent:
+    def new_agent(self, run: Run | None = None, chat: Chat | None = None) -> Agent:
         async def emit(ev: dict[str, Any]) -> None:
             if run is not None:
                 await run.queue.put(ev)
@@ -292,7 +441,7 @@ class Runtime:
                 run.pending_tools.pop(rid, None)
 
         return Agent(
-            self.provider,
+            self.provider_for(chat),
             self.tools(),
             self.settings.agent,
             AgentServices(memory=self.memory, skills=self.skills, store=self.store),
@@ -304,11 +453,20 @@ class Runtime:
         if chat.id in self.runs:
             raise RuntimeError("This chat is already running.")
         run = Run(chat.id, None, asyncio.Queue())  # type: ignore[arg-type]
-        run.agent = self.new_agent(run)
+        run.agent = self.new_agent(run, chat)
+        cfg = self.model_cfg_for(chat)
+        run.model_key = cfg.model
         conv = self.conversation(chat)
+
+        async def say(text: str) -> None:
+            await run.queue.put({"type": "status", "text": text})
 
         async def go() -> None:
             try:
+                problem = await self.ensure_model(cfg, say)
+                if problem:
+                    await run.queue.put({"type": "error", "text": problem})
+                    return
                 await run.agent.run(conv, text)
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
@@ -322,11 +480,11 @@ class Runtime:
         return run
 
     def context_usage(self, chat: Chat) -> dict[str, int]:
-        agent = self.new_agent()
+        agent = self.new_agent(chat=chat)
         return agent.context_usage(self.conversation(chat))
 
     async def compact(self, chat: Chat) -> bool:
-        agent = self.new_agent()
+        agent = self.new_agent(chat=chat)
         return await agent.maybe_compact(self.conversation(chat), force=True)
 
     def refresh(self, chat: Chat) -> None:

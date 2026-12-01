@@ -353,12 +353,103 @@ async function loadChat(id, rerender = true) {
   if (data.usage) setRing(data.usage.used, data.usage.window);
   renderSidebar();
 }
+function shortModel(id) { return (id || "").split("/").pop().replace(/-(4|5|6|8)bit$/i, "").replace(/-MXFP4-Q8$/, ""); }
 function showChatMeta() {
   const c = S.chat;
   $("#chat-title").value = c ? c.title : "New chat";
   $("#workdir").textContent = c ? "📁 " + c.workdir : "";
   $("#mode").value = c ? c.mode : "ask";
+  const id = (c && c.model) || S.defaultModel || (S.model && S.model.model) || "";
+  $("#model-chip-label").textContent = shortModel(id) || "Model";
+  $("#model-chip").title = `Model for this chat: ${id || "default"}${c && c.context ? `, context ${c.context.toLocaleString()} tokens` : ""}. Click to change.`;
+  if (typeof showEffort === "function") showEffort();
   if (!c) setRing(0, 1);
+}
+
+/* ---------------------------------------------------------------- models */
+const CONTEXTS = [8192, 16384, 32768, 65536, 131072];
+async function openModels() {
+  const ctxSel = el("select", { "aria-label": "Context size" }, CONTEXTS.map((n) => el("option", { value: n }, `${n / 1024}K tokens`)));
+  const body = el("div", { class: "mcp-list" });
+  const msg = el("div", { class: "small muted", role: "status" });
+  const chatCtx = S.chat && S.chat.context;
+  let data = null;
+  const fitBadge = (f) => f ? el("span", { class: "fit " + f.level, title: f.message }, { green: "fits", amber: "tight", red: "won't fit", loaded: "loaded" }[f.level]) : el("span", { class: "small muted" }, "size unknown");
+  const compareLine = (c) => c ? el("div", { class: "compare" }, "Comparable to: ", el("b", {}, c.tier), " ", el("a", { href: c.source, target: "_blank", rel: "noopener" }, `(${c.benchmark} ${c.score}${c.vendor_reported ? ", vendor-reported" : ""})`)) : el("div", { class: "compare muted" }, "No verified comparison");
+
+  async function choose(m, makeDefault) {
+    const f = m.fit;
+    if (f && f.level === "red") { msg.textContent = f.message; return; }
+    if (f && f.level === "amber" && !confirm(`${m.name}: ${f.message}\n\nUse it anyway?`)) return;
+    const context = +ctxSel.value;
+    if (makeDefault) {
+      await api("/api/models/default", { method: "POST", body: { model: m.id, context } });
+      S.defaultModel = m.id; msg.textContent = `${m.name} is now the default for new chats.`;
+    } else {
+      if (!S.chat) await newChat();
+      S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { model: m.id, context } });
+      msg.textContent = `This chat now uses ${m.name}. It loads when you send the next message.`;
+    }
+    showChatMeta();
+  }
+  function row(m, kind) {
+    const f = m.fit;
+    const red = f && f.level === "red";
+    const acts = [];
+    if (kind === "catalog" && !m.downloaded) {
+      const dl = data.download;
+      const busy = dl && dl.status === "downloading";
+      acts.push(el("button", { class: "primary", disabled: busy || undefined, onclick: async () => {
+        const warn = red ? `\n\nRight now it would NOT fit: ${f.message}` : "";
+        if (!confirm(`Download ${m.name} (${m.size_gb} GB) from Hugging Face?${warn}`)) return;
+        try { await api("/api/models/download", { method: "POST", body: { repo: m.id } }); refresh(); } catch (e) { msg.textContent = e.message; }
+      } }, `Download (${m.size_gb} GB)`));
+    } else if (m.runnable !== false || m.base_url) {
+      acts.push(el("button", { class: "primary", disabled: red || undefined, title: red ? f.message : "", onclick: () => choose(m, false) }, "Use in this chat"));
+      acts.push(el("button", { disabled: red || undefined, onclick: () => choose(m, true) }, "Make default"));
+    }
+    return el("div", { class: "card model-row" },
+      el("div", { class: "meta" },
+        el("div", { class: "mcp-top" }, el("b", {}, m.name), fitBadge(f),
+          m.size_gb ? el("span", { class: "badge" }, `${m.size_gb} GB`) : null,
+          m.id === data.default ? el("span", { class: "badge local" }, "default") : null,
+          kind === "catalog" && m.downloaded ? el("span", { class: "badge local" }, "on this Mac") : null),
+        m.note ? el("div", { class: "small muted" }, m.note) : null,
+        compareLine(m.compare),
+        f ? el("div", { class: "why " + f.level }, f.message) : null),
+      el("div", { class: "acts" }, acts));
+  }
+  async function refresh() {
+    try { data = await api(`/api/models?context=${ctxSel.value}`); } catch (e) { msg.textContent = e.message; return; }
+    const m = data.memory;
+    body.innerHTML = "";
+    const used = m.total_gb - m.available_gb;
+    body.append(el("div", { class: "card" },
+      el("div", { class: "small" }, `This Mac: ${m.total_gb} GB memory · the GPU may use up to ${m.gpu_limit_gb} GB · ~${m.available_gb} GB free right now`),
+      el("div", { class: "mem-bar", title: "used / free" },
+        el("span", { style: `width:${(100 * used) / m.total_gb}%;background:var(--muted)` }),
+        el("span", { style: `width:${(100 * m.available_gb) / m.total_gb}%;background:var(--accent)` })),
+      m.servers.length ? el("div", { class: "small muted" }, "Model servers already running: " + m.servers.map((s) => `${shortModel(s.model) || s.kind} on port ${s.port} (${s.rss_gb} GB)`).join(", ")) : null));
+    const dl = data.download;
+    if (dl && dl.status !== "done") body.append(el("div", { class: "card" },
+      el("div", { class: "small" }, `${dl.status === "downloading" ? "Downloading" : dl.status} ${dl.repo}: ${dl.gb} of ${dl.total_gb} GB (${dl.percent}%) ${dl.error || ""}`),
+      el("div", { class: "progress" }, el("span", { style: `width:${dl.percent}%` })),
+      dl.status === "downloading" ? el("button", { onclick: async () => { await api("/api/models/download/cancel", { method: "POST" }); refresh(); } }, "Cancel download") : null));
+    body.append(el("h3", {}, "On this Mac"));
+    if (!data.local.length) body.append(el("div", { class: "muted small" }, "No MLX models found in the Hugging Face cache or LM Studio."));
+    for (const x of data.local) body.append(row(x, "local"));
+    if (data.served.length) { body.append(el("h3", {}, "Running in other apps")); for (const x of data.served) body.append(row(x, "served")); }
+    body.append(el("h3", {}, "Recommended downloads"));
+    for (const x of data.catalog) body.append(row(x, "catalog"));
+  }
+  ctxSel.value = String(chatCtx && CONTEXTS.includes(chatCtx) ? chatCtx : 32768);
+  ctxSel.onchange = refresh;
+  modal("Models",
+    el("div", { class: "small muted" }, "Pick the model for this chat. iClaude checks it fits in memory before loading, and never touches another app's model."),
+    el("div", { class: "row" }, el("label", { class: "small" }, "Context size "), ctxSel),
+    msg, body);
+  await refresh();
+  const timer = setInterval(() => { if (!$("#modal").open || !document.contains(body)) { clearInterval(timer); return; } if (data && data.download && data.download.status === "downloading") refresh(); }, 2000);
 }
 
 /* ---------------------------------------------------------------- artifacts */
@@ -441,6 +532,15 @@ async function pollStatus() {
     $("#model-label").textContent = { off: "Model off", loading: "Loading…", ready: "Ready", error: "Model error" }[s] || s;
     $("#model-toggle").title = `${st.model.model}\n${st.model.detail || ""}\nClick to turn ${s === "off" || s === "error" ? "on" : "off"}.`;
     $("#hint").textContent = s === "ready" ? "" : s === "loading" ? "The model is loading. You can type meanwhile." : s === "off" ? "The model is off. Turn it on to chat." : st.model.detail;
+    const mw = $("#mem-warning");
+    const p = st.memory && st.memory.pressure;
+    if (p && p !== "normal" && st.running.length) {
+      mw.innerHTML = "";
+      mw.append(`⚠ macOS is ${p === "critical" ? "critically " : ""}short of memory${st.memory.swap_used_gb ? ` (${st.memory.swap_used_gb} GB in swap)` : ""}. Things may slow right down.`,
+        el("button", { onclick: async () => { for (const id of st.running) await api(`/api/chats/${id}/stop`, { method: "POST" }).catch(() => {}); } }, "Stop generating"));
+      mw.classList.remove("hidden");
+    } else mw.classList.add("hidden");
+    if (!S.chat || !S.chat.model) { $("#model-chip-label").textContent = shortModel(st.model.model); }
   } catch { document.body.className = "model-error"; }
 }
 
@@ -819,6 +919,7 @@ function bind() {
   $("#open-settings").onclick = openSettings;
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
+  $("#model-chip").onclick = openModels;
   $("#modal-close").onclick = () => $("#modal").close();
   $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
   document.querySelectorAll(".chip").forEach((c) => (c.onclick = () => send(c.textContent)));
