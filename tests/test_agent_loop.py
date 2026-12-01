@@ -218,7 +218,7 @@ async def test_compaction_keeps_system_prompt_and_recent_turns(harness, paths):
     assert h.conv.context_start > 0
     sent = h.provider.requests[-1]
     assert sent[0]["role"] == "system" and "Python 3.12" in sent[0]["content"]
-    assert "[Summary of the earlier conversation]" in sent[1]["content"]
+    assert sent[1]["content"].startswith("[Summary of the earlier conversation.")
     assert sent[-1]["content"] == "last question"
     assert any(e["type"] == "compacted" for e in h.events)
 

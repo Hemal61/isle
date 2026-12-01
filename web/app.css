@@ -320,3 +320,12 @@ details.mcp-tools ul { margin: 4px 0 0; padding-left: 18px; font: 12.5px/1.6 ui-
 #mem-warning.hidden { display: none; }
 
 select.effort { font-size: 12.5px; padding: 3px 8px; border-radius: 8px; }
+
+/* context refreshed divider */
+details.ctx-divider { margin: 14px 0; }
+details.ctx-divider > summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer;
+  color: var(--accent); font-size: 12.5px; }
+details.ctx-divider > summary::-webkit-details-marker { display: none; }
+.ctx-line { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent); opacity: .6; }
+.ctx-summary { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; margin-top: 8px;
+  background: var(--panel-2); font-size: 13.5px; }

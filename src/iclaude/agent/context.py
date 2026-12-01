@@ -54,6 +54,12 @@ def split_point(messages: list[dict[str, Any]], start: int, keep_recent: int) ->
         m = messages[i] if i < len(messages) else None
         if m and m.get("role") == "user" and not m.get("internal"):
             return i
+    # One long task started by a single request has no later user message: cut at the start of
+    # an assistant step instead (its tool calls and their results stay together after the cut).
+    for i in range(target, start, -1):
+        m = messages[i] if i < len(messages) else None
+        if m and m.get("role") == "assistant" and not m.get("ui_only"):
+            return i
     return start
 
 
@@ -75,12 +81,77 @@ def transcript(messages: list[dict[str, Any]], limit: int = 2000) -> str:
     return "\n".join(lines)
 
 
-SUMMARY_PROMPT = """Summarize the conversation below so work can continue without it.
-Keep: the user's goals and preferences, decisions made, files created or changed (with paths),
-commands that worked or failed, open questions, and the current state of the plan.
-Drop chit-chat and full file contents. Use short bullet points. At most 400 words.
+SUMMARY_PROMPT = """You keep a running summary of a long task so the work can continue without
+the old messages. {merge}
 
+Write the summary with exactly these headings, short bullet points under each, at most 450 words:
+
+## Goal
+(the user's goal and preferences, in their words where possible)
+## Decisions
+## Current plan
+(what is done, what is next; keep todo items)
+## Files touched
+(paths, and what changed)
+## Open questions
+## Key facts
+(commands that worked or failed, values, names; anything needed to finish)
+## Durable facts
+(only facts worth remembering in FUTURE chats about this project, such as conventions, paths or
+preferences; write "none" if there are none)
+
+Drop chit-chat and full file contents.
 {previous}
-Conversation:
+New conversation since then:
 {transcript}
 """
+
+SUMMARY_HEADINGS = ("Goal", "Decisions", "Current plan", "Files touched", "Open questions", "Key facts")
+
+
+def durable_facts(summary: str) -> list[str]:
+    """Bullet points under '## Durable facts' (empty if 'none')."""
+    out: list[str] = []
+    inside = False
+    for line in summary.splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip().lower().startswith("durable facts")
+            continue
+        if inside:
+            t = line.strip().lstrip("-*• ").strip()
+            if t and t.lower().rstrip(".") not in ("none", "n/a"):
+                out.append(t)
+    return out[:10]
+
+
+def without_durable(summary: str) -> str:
+    """The summary the model keeps seeing: durable facts go to memory instead."""
+    lines, skip = [], False
+    for line in summary.splitlines():
+        if line.startswith("## "):
+            skip = line[3:].strip().lower().startswith("durable facts")
+        if not skip:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _norm(t: str) -> str:
+    import re
+
+    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+
+def new_facts(facts: list[str], memory_text: str) -> list[str]:
+    """Facts not already in memory (ignoring case, punctuation and dates)."""
+    have = {
+        _norm(line.split(")", 1)[-1] if line.lstrip("- ").startswith("(") else line)
+        for line in memory_text.splitlines()
+        if line.strip()
+    }
+    out, seen = [], set()
+    for f in facts:
+        n = _norm(f)
+        if n and n not in have and n not in seen:
+            out.append(f)
+            seen.add(n)
+    return out

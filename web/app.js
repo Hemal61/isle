@@ -117,6 +117,12 @@ function fillToolResult(card, res) {
 }
 
 /* ---------------------------------------------------------------- render chat */
+function compactionDivider(summary, saved) {
+  return el("details", { class: "ctx-divider" },
+    el("summary", {}, el("span", { class: "ctx-line" }), el("span", { class: "ctx-label" }, "⟳ Context refreshed: older messages summarized"), el("span", { class: "ctx-line" })),
+    el("div", { class: "ctx-summary" }, renderMarkdown(summary || "(no summary)"),
+      saved && saved.length ? el("div", { class: "small muted" }, "Saved to project memory: " + saved.join("; ")) : null));
+}
 function renderAll() {
   const box = $("#messages");
   box.innerHTML = "";
@@ -125,6 +131,7 @@ function renderAll() {
   let current = null;
   for (const m of S.messages) {
     if (m.internal) continue;
+    if (m.kind === "compaction") { box.append(compactionDivider(m.summary, m.saved_facts)); current = null; continue; }
     if (m.role === "user") { current = null; box.append(el("div", { class: "msg user" }, m.content)); continue; }
     if (m.role === "assistant") {
       if (m.notice) { box.append(el("div", { class: "msg notice" }, m.content)); current = null; continue; }
@@ -246,7 +253,7 @@ async function send(text) {
       case "permission_request": live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
       case "usage": setRing(ev.used, ev.window); break;
       case "status": setStatus(ev.text); break;
-      case "compacted": live.append(el("div", { class: "msg notice" }, "Older messages were compacted into a summary to free up context.")); break;
+      case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
       case "error": live.append(el("div", { class: "msg error" }, ev.text)); break;
       case "stopped": live.append(el("div", { class: "msg notice" }, "Stopped.")); break;
     }

@@ -25,7 +25,17 @@ from ..config import AgentConfig
 from ..permissions import check as check_permission
 from ..providers.base import Completion, Provider, TextDelta, ThinkingDelta, complete
 from ..tools.base import Tool, ToolContext, ToolResult
-from .context import SUMMARY_PROMPT, TokenCounter, rough_tokens, split_point, to_model, transcript
+from .context import (
+    SUMMARY_PROMPT,
+    TokenCounter,
+    durable_facts,
+    new_facts,
+    rough_tokens,
+    split_point,
+    to_model,
+    transcript,
+    without_durable,
+)
 from .effort import BUDGET_PROMPT, VERIFY_PROMPT, Effort, get_effort
 from .guard import check_call
 
@@ -154,9 +164,21 @@ class Agent:
     def model_messages(self, conv: Conversation) -> list[dict[str, Any]]:
         msgs: list[dict[str, Any]] = [{"role": "system", "content": self.build_system(conv)}]
         if conv.summary:
-            msgs.append({"role": "user", "content": "[Summary of the earlier conversation]\n" + conv.summary})
-            msgs.append({"role": "assistant", "content": "Understood. I'll continue from there."})
+            msgs.append(
+                {
+                    "role": "user",
+                    "content": "[Summary of the earlier conversation. Older messages were removed to free up "
+                    "context; continue the task from here.]\n" + conv.summary,
+                }
+            )
+            tail = [m for m in conv.messages[conv.context_start :] if not m.get("ui_only")]
+            if not tail or tail[0].get("role") != "assistant":
+                msgs.append(
+                    {"role": "assistant", "content": "Understood. I'll continue the task from there."}
+                )
         for m in conv.messages[conv.context_start :]:
+            if m.get("ui_only"):
+                continue
             msgs.append(to_model(m))
         return msgs
 
@@ -176,10 +198,17 @@ class Agent:
         cut = split_point(conv.messages, conv.context_start, self.cfg.keep_recent_messages)
         if cut <= conv.context_start:
             return False
-        old = conv.messages[conv.context_start : cut]
-        await self.emit({"type": "status", "text": "Compacting older messages into a summary…"})
-        previous = f"Earlier summary:\n{conv.summary}\n" if conv.summary else ""
-        prompt = SUMMARY_PROMPT.format(previous=previous, transcript=transcript(old))
+        old = [m for m in conv.messages[conv.context_start : cut] if not m.get("ui_only")]
+        await self.emit({"type": "status", "text": "Context is getting full: summarizing older messages…"})
+        if conv.summary:
+            merge = (
+                "Below is the summary so far, then the newer conversation. Write ONE updated summary that "
+                "merges both: keep everything still true, update what changed, and never drop the goal."
+            )
+            previous = f"Summary so far:\n{conv.summary}\n"
+        else:
+            merge, previous = "", ""
+        prompt = SUMMARY_PROMPT.format(merge=merge, previous=previous, transcript=transcript(old))
         # Keep the summarization request itself inside the window.
         max_chars = int(window * 3.5 * 0.6)
         if len(prompt) > max_chars:
@@ -191,16 +220,44 @@ class Agent:
                     {"role": "system", "content": "You write concise, factual summaries."},
                     {"role": "user", "content": prompt},
                 ],
-                max_tokens=800,
+                max_tokens=1000,
                 temperature=0.2,
+                extra={"chat_template_kwargs": {"enable_thinking": False}},
             )
-            summary = result.text.strip() or transcript(old, limit=200)[-4000:]
+            raw = result.text.strip()
         except Exception:
-            summary = transcript(old, limit=200)[-4000:]
+            raw = ""
+        if not raw:
+            # The model could not summarize: keep the old summary and a plain excerpt, never lose the goal.
+            raw = (conv.summary + "\n\n" if conv.summary else "") + transcript(old, limit=200)[-4000:]
+        facts = durable_facts(raw)
+        summary = without_durable(raw) or raw
+        saved = self._save_durable(conv, facts)
         conv.set_compaction(summary, cut)
-        await self.emit({"type": "compacted", "summary": summary, "context_start": cut})
+        conv.add(
+            {
+                "role": "assistant",
+                "ui_only": True,
+                "kind": "compaction",
+                "content": "",
+                "summary": summary,
+                "saved_facts": saved,
+            }
+        )
+        await self.emit({"type": "compacted", "summary": summary, "context_start": cut, "saved_facts": saved})
         await self.emit({"type": "usage", **self.context_usage(conv)})
         return True
+
+    def _save_durable(self, conv: Conversation, facts: list[str]) -> list[str]:
+        """Facts worth keeping go into the project's memory (never duplicated). Chats outside a
+        project don't write to memory on their own."""
+        mem = self.services.memory
+        if not facts or mem is None or not conv.project_id or self.is_subagent:
+            return []
+        fresh = new_facts(facts, mem.read(conv.project_id))
+        for f in fresh:
+            mem.append(f, conv.project_id)
+        return fresh
 
     # -------------------------------------------------------------------- run
     async def run(self, conv: Conversation, user_text: str | None = None) -> str:
