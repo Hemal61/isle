@@ -133,6 +133,13 @@ function renderAll() {
   for (const m of S.messages) {
     if (m.internal) continue;
     if (m.kind === "compaction") { box.append(compactionDivider(m.summary, m.saved_facts)); current = null; continue; }
+    if (m.kind === "import") {
+      box.append(el("details", { class: "card import-card" },
+        el("summary", {}, `↪ Continued from ${m.source === "claude-code" ? "Claude Code" : m.source === "claude.ai" ? "claude.ai" : "a pasted conversation"}: ${m.title} (${m.turns} messages)`),
+        el("div", { class: "small muted" }, "Full transcript: " + m.transcript),
+        el("div", { class: "ctx-summary" }, renderMarkdown(m.summary))));
+      current = null; continue;
+    }
     if (m.role === "user") { current = null; box.append(el("div", { class: "msg user" }, m.content)); continue; }
     if (m.role === "assistant") {
       if (m.notice) { box.append(el("div", { class: "msg notice" }, m.content)); current = null; continue; }
@@ -484,6 +491,84 @@ function showChatMeta() {
   $("#model-chip").title = `Model for this chat: ${id || "default"}${c && c.context ? `, context ${c.context.toLocaleString()} tokens` : ""}. Click to change.`;
   if (typeof showEffort === "function") showEffort();
   if (!c) setRing(0, 1);
+}
+
+/* ---------------------------------------------------------------- continue from Claude */
+async function openBridge() {
+  const msg = el("div", { class: "small muted", role: "status" });
+  const say = (t) => { msg.textContent = t; };
+  async function finish(r) {
+    $("#modal").close();
+    await loadChats(); await loadChat(r.chat.id);
+    send(r.continue);
+  }
+  // (a) paste
+  const prompt = (await api("/api/bridge/prompt")).prompt;
+  const ta = el("textarea", { spellcheck: "false", placeholder: "Paste the whole conversation, or the handoff Claude wrote for you." });
+  const title = el("input", { type: "text", placeholder: "Title (optional)" });
+  const paste = el("div", { class: "mcp-list" },
+    el("div", { class: "small" }, "1. In Claude, send it this prompt so it writes a handoff (best results):"),
+    el("pre", { class: "handoff" }, prompt),
+    el("div", { class: "row" }, el("button", { onclick: (e) => copyText(prompt, e.target) }, "Copy handoff prompt")),
+    el("div", { class: "small" }, "2. Paste Claude's answer (or the whole conversation) here:"),
+    ta, el("div", { class: "form-grid" }, el("label", {}, "Title"), title),
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+      try { await finish(await api("/api/bridge/paste", { method: "POST", body: { text: ta.value, title: title.value } })); } catch (e) { say(e.message); }
+    } }, "Import and continue")));
+  // (b) claude.ai export + (c) Claude Code: a list to pick from
+  function picker(convs, withFolder) {
+    const box = el("div", { class: "mcp-list" });
+    const q = el("input", { type: "text", class: "search", placeholder: "Filter by title" });
+    const rows = el("div", { class: "mcp-list" });
+    const draw = () => {
+      rows.innerHTML = "";
+      for (const c of convs.filter((x) => !q.value || x.title.toLowerCase().includes(q.value.toLowerCase())).slice(0, 150)) {
+        const folder = withFolder ? el("input", { type: "text", value: c.folder || "", placeholder: "Working folder (optional)", "aria-label": "Working folder" }) : null;
+        rows.append(el("div", { class: "card model-row" },
+          el("div", { class: "meta" }, el("b", {}, c.title),
+            el("div", { class: "small muted" }, `${c.updated || c.created} · ${c.messages} messages${c.project ? " · " + c.project : ""}`),
+            withFolder && c.folder && !c.folder_exists ? el("div", { class: "small why red" }, "That folder no longer exists; pick another or leave it empty.") : null,
+            folder),
+          el("div", { class: "acts" }, el("button", { class: "primary", onclick: async () => {
+            try { await finish(await api("/api/bridge/import", { method: "POST", body: { id: c.id, folder: folder ? folder.value : "" } })); } catch (e) { say(e.message); }
+          } }, "Import and continue"))));
+      }
+    };
+    q.oninput = draw; draw();
+    box.append(q, rows);
+    return box;
+  }
+  const fileIn = el("input", { type: "file", accept: ".json,.zip" });
+  const exportList = el("div", { class: "mcp-list" });
+  fileIn.onchange = async () => {
+    if (!fileIn.files.length) return;
+    const fd = new FormData(); fd.append("file", fileIn.files[0]);
+    say("Reading the export…");
+    try { const r = await api("/api/bridge/export", { method: "POST", body: fd }); exportList.replaceChildren(picker(r.conversations, false)); say(`${r.conversations.length} conversations found.`); }
+    catch (e) { say(e.message); }
+  };
+  const exp = el("div", { class: "mcp-list" },
+    el("div", { class: "small" }, "In claude.ai: Settings → Privacy → Export data. You'll get an email with a zip. Choose the zip (or the conversations.json inside it):"),
+    fileIn, exportList);
+  const ccList = el("div", { class: "mcp-list" });
+  const cc = el("div", { class: "mcp-list" },
+    el("div", { class: "small" }, "Claude Code keeps each session on this Mac (in ~/.claude/projects). iClaude only reads them when you click."),
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+      say("Looking for Claude Code sessions…");
+      try { const r = await api("/api/bridge/claude-code/scan", { method: "POST" }); ccList.replaceChildren(picker(r.conversations, true)); say(`${r.conversations.length} sessions found.`); }
+      catch (e) { say(e.message); }
+    } }, "List my Claude Code sessions")), ccList);
+  const panes = { paste, export: exp, code: cc };
+  const tabs = el("div", { class: "mcp-tabs" });
+  for (const [k, label] of [["paste", "Paste"], ["export", "claude.ai export"], ["code", "Claude Code"]])
+    tabs.append(el("button", { class: "tab" + (k === "paste" ? " active" : ""), "data-k": k, onclick: () => {
+      tabs.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.k === k));
+      for (const [pk, pane] of Object.entries(panes)) pane.classList.toggle("hidden", pk !== k);
+    } }, label));
+  exp.classList.add("hidden"); cc.classList.add("hidden");
+  modal("Continue from Claude",
+    el("div", { class: "small muted" }, "Out of Claude usage? Bring the work here. iClaude makes a new chat with a summary of where things stand, keeps the full transcript as a file, and carries on. Nothing is read from the web and no passwords or cookies are used."),
+    tabs, msg, paste, exp, cc);
 }
 
 /* ---------------------------------------------------------------- rules chip */
@@ -1339,6 +1424,7 @@ function bind() {
   $("#open-mcp").onclick = openMCP;
   $("#open-connectors").onclick = openConnectors;
   $("#open-skills").onclick = openSkills;
+  $("#open-bridge").onclick = openBridge;
   $("#rules-chip").onclick = openSkills;
   $("#open-stats").onclick = openStats;
   $("#model-chip").onclick = openModels;

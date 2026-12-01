@@ -451,3 +451,7 @@ details.thinking > summary.shimmer { display: inline-block; }
 .rules-chip.hidden { display: none; }
 .side-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .side-foot button.wide { font-size: 12.5px; padding: 6px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+pre.handoff { white-space: pre-wrap; font-size: 12px; background: var(--code-bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; margin: 0; }
+details.import-card > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); }

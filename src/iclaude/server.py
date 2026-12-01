@@ -22,6 +22,15 @@ from pydantic import BaseModel
 
 from . import __version__
 from .agent.loop import ATTACH_MARK
+from .bridge import (
+    HANDOFF_PROMPT,
+    load_claude_code_session,
+    load_export,
+    parse_paste,
+    scan_claude_code,
+    structured_summary,
+    transcript_markdown,
+)
 from .config import MCPServerConfig, Settings, save_settings
 from .connectors import fill_inputs, load_catalog, search_registry, with_status
 from .mcp_auth import AuthError, NeedsClientId
@@ -116,6 +125,16 @@ class SkillBody(BaseModel):
 
 class RulesBody(BaseModel):
     text: str
+
+
+class PasteBody(BaseModel):
+    text: str
+    title: str = ""
+
+
+class BridgePick(BaseModel):
+    id: str
+    folder: str = ""
 
 
 class ConnectorAdd(BaseModel):
@@ -579,6 +598,81 @@ def create_app(
         return {
             "rules": [{k: v for k, v in r.items() if k != "text"} | {"chars": len(r["text"])} for r in active]
         }
+
+    # ------------------------------------------------------ continue from Claude
+    def make_import_chat(conv: Any, folder: str = "", pasted_summary: str = "") -> dict[str, Any]:
+        workdir = folder or (conv.folder if conv.folder and Path(conv.folder).is_dir() else "")
+        if workdir and not Path(workdir).expanduser().is_dir():
+            raise HTTPException(400, f"Folder not found: {workdir}")
+        chat = rt.store.create_chat(
+            "↪ " + conv.title[:70],
+            workdir=str(Path(workdir).expanduser()) if workdir else None,
+            mode=rt.settings.default_permission_mode,
+        )
+        imports = rt.paths.home / "imports"
+        imports.mkdir(parents=True, exist_ok=True)
+        tfile = imports / f"{chat.id}.md"
+        tfile.write_text(transcript_markdown(conv))
+        summary = structured_summary(conv, str(tfile), pasted_summary)
+        rt.store.update_chat(chat.id, summary=summary)
+        rt.store.append_message(
+            chat.id,
+            {
+                "role": "assistant",
+                "ui_only": True,
+                "kind": "import",
+                "content": "",
+                "summary": summary,
+                "source": conv.source,
+                "title": conv.title,
+                "transcript": str(tfile),
+                "turns": len(conv.turns),
+            },
+        )
+        return {
+            "chat": chat_json(rt, rt.store.get_chat(chat.id)),  # type: ignore[arg-type]
+            "continue": "Continue this task from where the Claude conversation left off. Start by checking "
+            "the current state (files, tests), then do the next step.",
+        }
+
+    @app.get("/api/bridge/prompt")
+    async def bridge_prompt() -> dict[str, str]:
+        return {"prompt": HANDOFF_PROMPT}
+
+    @app.post("/api/bridge/paste")
+    async def bridge_paste(body: PasteBody) -> dict[str, Any]:
+        if len(body.text.strip()) < 20:
+            raise HTTPException(400, "Paste a conversation or a handoff summary first.")
+        conv, is_handoff = parse_paste(body.text, body.title.strip())
+        return make_import_chat(conv, pasted_summary=body.text if is_handoff else "")
+
+    @app.post("/api/bridge/export")
+    async def bridge_export(file: UploadFile) -> dict[str, Any]:
+        data = await file.read()
+        try:
+            convs = await asyncio.to_thread(load_export, data, file.filename or "")
+        except (ValueError, Exception) as e:
+            raise HTTPException(400, str(e)) from e
+        rt.bridge_cache = {c.id: c for c in convs}
+        return {"conversations": [c.listing() for c in convs]}
+
+    @app.post("/api/bridge/claude-code/scan")
+    async def bridge_cc_scan() -> dict[str, Any]:
+        """Lists Claude Code sessions on this Mac. Only runs when you click."""
+        convs = await asyncio.to_thread(scan_claude_code, app.state.import_home)
+        rt.bridge_cache = {c.id: c for c in convs}
+        return {"conversations": [c.listing() for c in convs]}
+
+    @app.post("/api/bridge/import")
+    async def bridge_import(body: BridgePick) -> dict[str, Any]:
+        cache = getattr(rt, "bridge_cache", {})
+        conv = cache.get(body.id)
+        if conv is None:
+            raise HTTPException(404, "Pick a conversation from the list again.")
+        if conv.source == "claude-code":
+            conv = await asyncio.to_thread(load_claude_code_session, Path(body.id)) or conv
+            conv.id = body.id
+        return make_import_chat(conv, folder=body.folder.strip())
 
     # ------------------------------------------------------------ connectors
     @app.get("/api/connectors")

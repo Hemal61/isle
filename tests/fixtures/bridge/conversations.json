@@ -1,0 +1,43 @@
+[
+ {
+  "uuid": "c-1",
+  "name": "Build the invoice parser",
+  "created_at": "2026-11-20T10:00:00Z",
+  "updated_at": "2026-11-21T09:00:00Z",
+  "chat_messages": [
+   {
+    "sender": "human",
+    "text": "Help me build an invoice parser in parser.py that reads PDFs.",
+    "created_at": "2026-11-20T10:00:00Z"
+   },
+   {
+    "sender": "assistant",
+    "text": "",
+    "content": [
+     {
+      "type": "text",
+      "text": "Plan: use pdfplumber, write parse_invoice() in parser.py."
+     }
+    ],
+    "created_at": "2026-11-20T10:01:00Z"
+   },
+   {
+    "sender": "human",
+    "text": "Also add tests in tests/test_parser.py",
+    "created_at": "2026-11-20T10:05:00Z"
+   },
+   {
+    "sender": "assistant",
+    "text": "Done: parser.py parses totals; tests/test_parser.py has 3 tests. Next: handle VAT.",
+    "created_at": "2026-11-20T10:09:00Z"
+   }
+  ]
+ },
+ {
+  "uuid": "c-2",
+  "name": "Empty",
+  "created_at": "2026-11-01T10:00:00Z",
+  "updated_at": "2026-11-01T10:00:00Z",
+  "chat_messages": []
+ }
+]
