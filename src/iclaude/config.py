@@ -191,6 +191,7 @@ class Settings(BaseModel):
     default_model: str = ""  # model id for new chats ("" = the model above)
     default_context: int = 0  # context for new chats (0 = the model's context_window)
     default_effort: str = "medium"
+    disabled_skills: list[str] = Field(default_factory=list)
     # Saved as "mcpServers", the key other AI apps use. The old "mcp_servers" key is still read.
     mcp_servers: dict[str, MCPServerConfig] = Field(
         default_factory=dict,
@@ -229,7 +230,7 @@ class Paths:
         self.logs = self.home / "logs"
         self.evals = self.home / "evals"
         self.updates = self.home / "updates"
-        self.mcp_auth = self.home / "mcp-auth"  # sign-in tokens; never in config.json or backups
+        self.rules = self.home / "rules"
 
     def ensure(self) -> None:
         for p in (

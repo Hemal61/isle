@@ -23,6 +23,7 @@ from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
 from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, scan_local
 from .providers import OpenAICompatProvider, Provider
+from .rules import Rules
 from .secrets_store import SecretStore, default_store
 from .skills import SkillLibrary
 from .storage import Chat, Memory, Store
@@ -64,7 +65,8 @@ class Runtime:
         self.settings = settings
         self.store = Store(paths)
         self.memory = Memory(paths)
-        self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS)
+        self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS, disabled=set(settings.disabled_skills))
+        self.rules = Rules(paths.rules)
         self.secrets = secrets if secrets is not None else default_store()
         self.oauth = OAuthManager(
             TokenStore(self.secrets), discovery_client, f"http://127.0.0.1:{settings.port}/oauth/callback"
@@ -446,11 +448,21 @@ class Runtime:
             self.provider_for(chat),
             self.tools(),
             self.settings.agent,
-            AgentServices(memory=self.memory, skills=self.skills, store=self.store),
+            AgentServices(
+                memory=self.memory,
+                skills=self.skills,
+                store=self.store,
+                rules=Rules.prompt_section(self.active_rules(chat)) if chat else "",
+            ),
             emit=emit,
             ask_permission=ask,
             effort=(chat.effort if chat else "") or self.settings.default_effort,
         )
+
+    def active_rules(self, chat: Chat | None) -> list[dict[str, Any]]:
+        if chat is None:
+            return []
+        return self.rules.active(chat.project_id, chat.workdir)
 
     def _record_stats(self, chat_id: str, ev: dict[str, Any]) -> None:
         inner = ev.get("event") if ev.get("type") == "subagent" else ev

@@ -95,6 +95,7 @@ class AgentServices:
     memory: Any = None  # storage.Memory
     skills: Any = None  # skills.SkillLibrary
     store: Any = None  # storage.Store
+    rules: str = ""  # the "Rules" section for this chat (always in the system prompt)
 
 
 async def _noop_emit(_: dict[str, Any]) -> None:
@@ -153,8 +154,18 @@ class Agent:
                 parts.append(
                     "# Memory (facts saved earlier; trust them unless the user says otherwise)\n" + mem
                 )
+        if self.services.rules:
+            parts.append(self.services.rules)
         if self.services.skills is not None and "load_skill" in self.tools:
-            sk = self.services.skills.prompt_section()
+            last = next(
+                (
+                    m.get("content")
+                    for m in reversed(conv.messages)
+                    if m.get("role") == "user" and not m.get("internal")
+                ),
+                "",
+            )
+            sk = self.services.skills.prompt_section(last if isinstance(last, str) else "")
             if sk:
                 parts.append(sk)
         if conv.todos:
@@ -682,7 +693,9 @@ class Agent:
             self.provider,
             allowed,
             self.cfg,
-            AgentServices(memory=self.services.memory, skills=self.services.skills),
+            AgentServices(
+                memory=self.services.memory, skills=self.services.skills, rules=self.services.rules
+            ),
             emit=forward,
             ask_permission=self.ask_permission,
             system_prompt=SYSTEM_PROMPT

@@ -33,11 +33,12 @@
       <div id="chat-list"></div>
     </div>
     <div class="side-foot">
+      <button class="ghost wide" id="open-skills" title="Skills &amp; rules">📚 Skills</button>
       <button class="ghost wide" id="open-connectors">🧩 Connectors</button>
-      <button class="ghost wide" id="open-mcp">🔌 MCP servers</button>
-      <button class="ghost wide" id="open-stats">📊 Token statistics</button>
-      <button class="ghost wide" id="open-updates">⟳ Check Claude updates</button>
-      <button class="ghost wide" id="open-settings">⚙ Settings &amp; memory</button>
+      <button class="ghost wide" id="open-mcp" title="MCP servers">🔌 MCP</button>
+      <button class="ghost wide" id="open-stats" title="Token statistics">📊 Stats</button>
+      <button class="ghost wide" id="open-updates" title="Check Claude updates">⟳ Updates</button>
+      <button class="ghost wide" id="open-settings" title="Settings &amp; memory">⚙ Settings</button>
     </div>
   </aside>
 
@@ -46,7 +47,10 @@
       <button class="icon-btn" id="show-sidebar" title="Show sidebar">☰</button>
       <div class="title-wrap">
         <input id="chat-title" class="title-input" value="New chat" spellcheck="false" aria-label="Chat title">
-        <button class="workdir" id="workdir" title="Working folder: tools can only act here unless you approve"></button>
+        <div class="meta-row">
+          <button class="workdir" id="workdir" title="Working folder: tools can only act here unless you approve"></button>
+          <button class="rules-chip hidden" id="rules-chip" title="Rules that apply to this chat"></button>
+        </div>
       </div>
       <div class="top-actions">
         <button class="model-chip" id="model-chip" title="Choose the model for this chat"><span class="fit-dot" id="model-chip-dot"></span><span id="model-chip-label">Model</span> ▾</button>

@@ -443,3 +443,11 @@ details.thinking > summary.shimmer { display: inline-block; }
 .mcp-list.hidden { display: none; }
 
 #modal-body > * { flex-shrink: 0; }
+
+/* rules chip + compact sidebar footer */
+.meta-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rules-chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--muted); white-space: nowrap; }
+.rules-chip.hidden { display: none; }
+.side-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.side-foot button.wide { font-size: 12.5px; padding: 6px 8px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

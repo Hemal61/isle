@@ -22,13 +22,14 @@ from pydantic import BaseModel
 
 from . import __version__
 from .agent.loop import ATTACH_MARK
-from .config import MCPServerConfig, Settings
+from .config import MCPServerConfig, Settings, save_settings
 from .connectors import fill_inputs, load_catalog, search_registry, with_status
 from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .model_compare import comparison
 from .models import CATALOG, scan_local, scan_servers
 from .runtime import APP_DIR, Runtime
+from .skills import import_skill, scan_importable, skill_text, write_user_skill
 from .storage import Chat
 from .updates import UpdateChecker, build_task
 
@@ -104,6 +105,17 @@ class MCPSignIn(BaseModel):
 
 class MCPImport(BaseModel):
     ids: list[str]
+
+
+class SkillBody(BaseModel):
+    name: str = ""
+    description: str = ""
+    body: str = ""
+    text: str = ""
+
+
+class RulesBody(BaseModel):
+    text: str
 
 
 class ConnectorAdd(BaseModel):
@@ -452,6 +464,121 @@ def create_app(
         known(name)
         await rt.mcp_sign_out(name)
         return mcp_view()
+
+    # ---------------------------------------------------------- skills, rules
+    def skill_view() -> list[dict[str, Any]]:
+        user = rt.paths.skills.resolve()
+        return [
+            {
+                "name": sk.name,
+                "description": sk.description,
+                "enabled": sk.name not in rt.skills.disabled,
+                "source": "yours" if user in sk.path.resolve().parents else "bundled",
+            }
+            for sk in rt.skills.all()
+        ]
+
+    def find_skill(name: str) -> Any:
+        sk = next((x for x in rt.skills.all() if x.name == name), None)
+        if sk is None:
+            raise HTTPException(404, f"No skill called {name}.")
+        return sk
+
+    @app.get("/api/skills")
+    async def skills_list() -> dict[str, Any]:
+        return {"skills": skill_view(), "folder": str(rt.paths.skills)}
+
+    @app.get("/api/skills/{name}")
+    async def skill_get(name: str) -> dict[str, Any]:
+        return {"name": name, "text": find_skill(name).path.read_text()}
+
+    @app.post("/api/skills")
+    async def skill_create(body: SkillBody) -> dict[str, Any]:
+        name = body.name.strip().lower()
+        if any(x.name == name for x in rt.skills.all()):
+            raise HTTPException(400, f"A skill called {name} already exists.")
+        try:
+            write_user_skill(rt.paths.skills, name, skill_text(name, body.description, body.body))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"skills": skill_view()}
+
+    @app.put("/api/skills/{name}")
+    async def skill_save(name: str, body: SkillBody) -> dict[str, Any]:
+        find_skill(name)
+        try:
+            write_user_skill(rt.paths.skills, name, body.text)  # bundled skills get your own copy
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"skills": skill_view()}
+
+    @app.delete("/api/skills/{name}")
+    async def skill_delete(name: str) -> dict[str, Any]:
+        sk = find_skill(name)
+        user = rt.paths.skills.resolve()
+        if user not in sk.path.resolve().parents:
+            raise HTTPException(400, "Bundled skills can't be deleted; switch them off instead.")
+        import shutil
+
+        if sk.path.name == "SKILL.md":
+            shutil.rmtree(sk.path.parent)
+        else:
+            sk.path.unlink()
+        return {"skills": skill_view()}
+
+    @app.post("/api/skills/{name}/enabled")
+    async def skill_enabled(name: str, body: MCPToggle) -> dict[str, Any]:
+        find_skill(name)
+        disabled = set(rt.settings.disabled_skills)
+        (disabled.discard if body.enabled else disabled.add)(name)
+        rt.settings.disabled_skills = sorted(disabled)
+        rt.skills.disabled = set(disabled)
+        save_settings(rt.paths, rt.settings)
+        return {"skills": skill_view()}
+
+    @app.post("/api/skills/import/scan")
+    async def skills_scan(chat_id: str = "") -> dict[str, Any]:
+        """Looks in ~/.claude/skills (and the chat folder's .claude/skills). Only when you click Import."""
+        roots = (
+            [app.state.import_home / ".claude" / "skills"]
+            if app.state.import_home
+            else [Path.home() / ".claude" / "skills"]
+        )
+        chat = rt.store.get_chat(chat_id) if chat_id else None
+        if chat:
+            roots.append(Path(chat.workdir) / ".claude" / "skills")
+        found = await asyncio.to_thread(scan_importable, *roots)
+        have = {x.name for x in rt.skills.all()}
+        rt.skill_scan = {f["id"]: f for f in found}
+        return {"found": [{**f, "exists": f["name"] in have} for f in found]}
+
+    @app.post("/api/skills/import")
+    async def skills_import(body: MCPImport) -> dict[str, Any]:
+        added, skipped = [], []
+        for i in body.ids:
+            if i not in getattr(rt, "skill_scan", {}):
+                continue
+            try:
+                added.append(import_skill(rt.paths.skills, Path(i)))
+            except (FileExistsError, ValueError) as e:
+                skipped.append(str(e))
+        return {"added": added, "skipped": skipped, "skills": skill_view()}
+
+    @app.get("/api/rules")
+    async def rules_get(project_id: str | None = None) -> dict[str, str]:
+        return {"text": rt.rules.read(project_id)}
+
+    @app.put("/api/rules")
+    async def rules_put(body: RulesBody, project_id: str | None = None) -> dict[str, bool]:
+        rt.rules.write(body.text, project_id)
+        return {"ok": True}
+
+    @app.get("/api/chats/{cid}/rules")
+    async def chat_rules(cid: str) -> dict[str, Any]:
+        active = rt.active_rules(get_chat(cid))
+        return {
+            "rules": [{k: v for k, v in r.items() if k != "text"} | {"chars": len(r["text"])} for r in active]
+        }
 
     # ------------------------------------------------------------ connectors
     @app.get("/api/connectors")

@@ -470,6 +470,7 @@ async function loadChat(id, rerender = true) {
   showChatMeta();
   if (rerender || !S.running) renderAll();
   if (data.usage) setRing(data.usage.used, data.usage.window, data.usage.parts);
+  showRules();
   renderSidebar();
 }
 function shortModel(id) { return (id || "").split("/").pop().replace(/-(4|5|6|8)bit$/i, "").replace(/-MXFP4-Q8$/, ""); }
@@ -483,6 +484,95 @@ function showChatMeta() {
   $("#model-chip").title = `Model for this chat: ${id || "default"}${c && c.context ? `, context ${c.context.toLocaleString()} tokens` : ""}. Click to change.`;
   if (typeof showEffort === "function") showEffort();
   if (!c) setRing(0, 1);
+}
+
+/* ---------------------------------------------------------------- rules chip */
+async function showRules() {
+  const chip = $("#rules-chip");
+  if (!S.chat) { chip.classList.add("hidden"); return; }
+  try {
+    const r = await api(`/api/chats/${S.chat.id}/rules`);
+    S.rules = r.rules;
+    chip.classList.toggle("hidden", !r.rules.length);
+    chip.textContent = `📏 Rules · ${r.rules.length}`;
+    chip.title = "Always followed in this chat:\n" + r.rules.map((x) => `• ${x.label}${x.path ? " (" + x.path + ")" : ""}`).join("\n") + "\nClick to edit rules.";
+  } catch { chip.classList.add("hidden"); }
+}
+
+/* ---------------------------------------------------------------- skills & rules */
+async function openSkills() {
+  const projectId = S.chat && S.chat.project_id;
+  const list = el("div", { class: "mcp-list" });
+  const msg = el("div", { class: "small muted", role: "status" });
+  const say = (t) => { msg.textContent = t; };
+  const g = el("textarea", { class: "short", spellcheck: "false", placeholder: "Rules for every chat, e.g. 'Always explain changes in plain language. Use uv, not pip.'" });
+  const pr = projectId ? el("textarea", { class: "short", spellcheck: "false", placeholder: "Rules for this project's chats only" }) : null;
+  g.value = (await api("/api/rules")).text;
+  if (pr) pr.value = (await api(`/api/rules?project_id=${projectId}`)).text;
+  async function render(skills) {
+    list.innerHTML = "";
+    for (const sk of skills) {
+      const t = el("input", { type: "checkbox", "aria-label": `Use skill ${sk.name}` }); t.checked = sk.enabled;
+      t.onchange = async () => { const r = await api(`/api/skills/${encodeURIComponent(sk.name)}/enabled`, { method: "POST", body: { enabled: t.checked } }); render(r.skills); };
+      list.append(el("div", { class: "card mcp-card" },
+        el("div", { class: "mcp-top" }, el("b", {}, sk.name), el("span", { class: "badge" + (sk.source === "yours" ? " local" : "") }, sk.source),
+          el("span", { class: "spacer" }), el("label", { class: "switch" }, t, sk.enabled ? "On" : "Off")),
+        el("div", { class: "small muted" }, sk.description),
+        el("div", { class: "row" },
+          el("button", { onclick: () => edit(sk.name) }, "Edit"),
+          sk.source === "yours" ? el("button", { class: "danger", onclick: async () => { if (confirm(`Delete the skill ${sk.name}?`)) { const r = await api(`/api/skills/${encodeURIComponent(sk.name)}`, { method: "DELETE" }); render(r.skills); } } }, "Delete") : null)));
+    }
+  }
+  async function edit(name) {
+    const r = await api(`/api/skills/${encodeURIComponent(name)}`);
+    const ta = el("textarea", { spellcheck: "false" }); ta.value = r.text;
+    const m = el("div", { class: "small muted" }, "The header's description is what iClaude sees when deciding whether to load the skill. Editing a bundled skill saves your own copy.");
+    modal(`Skill: ${name}`, m, ta, el("div", { class: "row" },
+      el("button", { class: "primary", onclick: async () => { try { await api(`/api/skills/${encodeURIComponent(name)}`, { method: "PUT", body: { text: ta.value } }); openSkills(); } catch (e) { m.textContent = e.message; } } }, "Save"),
+      el("button", { onclick: openSkills }, "Back")));
+  }
+  const nName = el("input", { type: "text", placeholder: "e.g. python-tests" });
+  const nDesc = el("input", { type: "text", placeholder: "Use when… (one line: when should iClaude load this?)" });
+  const nBody = el("textarea", { class: "short", spellcheck: "false", placeholder: "Step-by-step instructions" });
+  const importBox = el("div", { class: "mcp-list" });
+  const importBtn = el("button", { onclick: async () => {
+    importBox.innerHTML = "";
+    const r = await api(`/api/skills/import/scan${S.chat ? `?chat_id=${S.chat.id}` : ""}`, { method: "POST" });
+    if (!r.found.length) { importBox.append(el("div", { class: "muted small" }, "No skills found in ~/.claude/skills.")); return; }
+    const checks = [];
+    for (const f of r.found) {
+      const c = el("input", { type: "checkbox", value: f.id }); if (f.exists) c.disabled = true; else checks.push(c);
+      importBox.append(el("label", { class: "card import-item" }, c, el("div", {}, el("b", {}, f.name), f.exists ? el("span", { class: "small muted" }, "  already here") : null, el("div", { class: "small muted" }, f.description), el("div", { class: "small muted" }, f.source))));
+    }
+    if (checks.length) importBox.append(el("button", { class: "primary", onclick: async () => {
+      const ids = checks.filter((c) => c.checked).map((c) => c.value);
+      const res = await api("/api/skills/import", { method: "POST", body: { ids } });
+      say(`Imported ${res.added.join(", ") || "nothing"}${res.skipped.length ? `; skipped ${res.skipped.join(", ")}` : ""}.`);
+      render(res.skills); importBox.innerHTML = "";
+    } }, "Import ticked skills"));
+  } }, "Import from ~/.claude/skills");
+  modal("Skills & rules",
+    el("h3", {}, "Rules"),
+    el("div", { class: "small muted" }, "Always in iClaude's instructions. iClaude also reads CLAUDE.md, AGENTS.md and .iclaude/rules.md from each chat's working folder automatically."),
+    el("label", { class: "small" }, "Global rules"), g,
+    pr ? el("label", { class: "small" }, "This project's rules") : null, pr,
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+      await api("/api/rules", { method: "PUT", body: { text: g.value } });
+      if (pr) await api(`/api/rules?project_id=${projectId}`, { method: "PUT", body: { text: pr.value } });
+      say("Rules saved."); showRules();
+    } }, "Save rules")),
+    msg,
+    el("h3", {}, "Skills"),
+    el("div", { class: "small muted" }, "Instructions iClaude loads when a task fits, like Claude's skills. It sees each enabled skill's name and description, and suggests the best match for each request."),
+    list,
+    el("h3", {}, "New skill"),
+    el("div", { class: "form-grid" }, el("label", {}, "Name"), nName, el("label", {}, "When to use"), nDesc, el("label", {}, "Instructions"), nBody),
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+      try { const r = await api("/api/skills", { method: "POST", body: { name: nName.value, description: nDesc.value, body: nBody.value } }); render(r.skills); nName.value = nDesc.value = nBody.value = ""; say("Skill created."); }
+      catch (e) { say(e.message); }
+    } }, "Create skill"), importBtn),
+    importBox);
+  render((await api("/api/skills")).skills);
 }
 
 /* ---------------------------------------------------------------- connectors */
@@ -877,8 +967,8 @@ function modal(title, ...content) {
   $("#modal-title").textContent = title;
   const body = $("#modal-body");
   body.innerHTML = "";
-  body.append(...content);
-  $("#modal").showModal();
+  body.append(...content.filter((c) => c !== null && c !== undefined && c !== false));
+  if (!$("#modal").open) $("#modal").showModal();
 }
 async function openSettings() {
   const settings = await api("/api/settings");
@@ -1248,6 +1338,8 @@ function bind() {
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
   $("#open-connectors").onclick = openConnectors;
+  $("#open-skills").onclick = openSkills;
+  $("#rules-chip").onclick = openSkills;
   $("#open-stats").onclick = openStats;
   $("#model-chip").onclick = openModels;
   const ringBtn = $("#ctx-ring"), pop = $("#ctx-pop");
