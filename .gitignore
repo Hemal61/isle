@@ -61,3 +61,6 @@ Icon?
 .idea/
 .vscode/
 *.swp
+
+# one-off helper for publishing (not part of the app)
+Publish Isle.command
