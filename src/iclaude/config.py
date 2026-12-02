@@ -61,6 +61,7 @@ class ModelConfig(BaseModel):
     swap_port: int = 8081
     server_bin: str = "~/.local/bin/mlx_lm.server"
     thinking_switch: bool = True  # send chat_template_kwargs.enable_thinking per request (Qwen, etc.)
+    vision: bool = False  # the server can take pictures (OpenAI image_url parts)
 
 
 class AgentConfig(BaseModel):

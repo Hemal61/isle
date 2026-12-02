@@ -8,6 +8,7 @@ import json
 import re
 import secrets
 import subprocess
+import sys
 import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,15 @@ from pydantic import BaseModel
 
 from . import __version__
 from .agent.loop import ATTACH_MARK
+from .attachments import (
+    MAX_BYTES,
+    AttachmentError,
+    attachment_note,
+    check_upload,
+    image_part,
+    process,
+    vision_available,
+)
 from .bridge import (
     HANDOFF_PROMPT,
     load_claude_code_session,
@@ -46,7 +56,6 @@ from .updates import UpdateChecker, build_task
 
 WEB_DIR = APP_DIR / "web"
 ASSETS_DIR = APP_DIR / "assets"
-TEXT_INLINE_LIMIT = 20_000
 
 
 class NewChat(BaseModel):
@@ -948,13 +957,30 @@ def create_app(
         text = body.text.strip()
         if not text:
             raise HTTPException(400, "empty message")
+        parts: list[dict[str, Any]] = []
+        meta: dict[str, Any] = {}
         if body.attachments:
-            text += "\n\n" + attachment_note(Path(chat.workdir), body.attachments)
+            wd = Path(chat.workdir).resolve()
+            items = []
+            for rel in body.attachments[:20]:
+                p = (wd / rel).resolve()
+                if not p.is_file() or wd not in p.parents:
+                    raise HTTPException(400, f"Attachment not found: {rel}")
+                items.append(await asyncio.to_thread(process, wd, str(p.relative_to(wd))))
+            sees = rt.model_cfg_for(chat).vision
+            text += "\n\n" + attachment_note(wd, items, sees, ATTACH_MARK)
+            if sees:
+                parts = [image_part(wd / a.path) for a in items if a.kind == "image"]
+            meta = {
+                "attachments": [
+                    {"path": a.path, "name": a.name, "kind": a.kind, "size": a.size} for a in items
+                ]
+            }
         if chat.title == "New chat":
             title = re.sub(r"\s+", " ", body.text.strip())[:60]
             rt.store.update_chat(cid, title=title)
         try:
-            run = rt.start_run(rt.store.get_chat(cid) or chat, text)
+            run = rt.start_run(rt.store.get_chat(cid) or chat, text, parts, meta)
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from e
 
@@ -1012,18 +1038,48 @@ def create_app(
         return {"compacted": done, "summary": chat.summary, "usage": rt.context_usage(chat)}
 
     @app.post("/api/chats/{cid}/upload")
-    async def upload(cid: str, file: UploadFile) -> dict[str, str]:
+    async def upload(cid: str, file: UploadFile) -> dict[str, Any]:
         chat = get_chat(cid)
         name = re.sub(r"[^\w.\- ]", "_", Path(file.filename or "file").name) or "file"
+        data = await file.read(MAX_BYTES + 1)
+        try:
+            check_upload(name, data)
+        except AttachmentError as e:
+            raise HTTPException(400, str(e)) from e
         dest_dir = Path(chat.workdir) / "attachments"
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / name
         n = 1
         while dest.exists():
-            dest = dest_dir / f"{dest.stem}-{n}{dest.suffix}"
+            dest = dest_dir / f"{Path(name).stem}-{n}{Path(name).suffix}"
             n += 1
-        dest.write_bytes(await file.read())
-        return {"path": str(dest.relative_to(chat.workdir)), "name": dest.name}
+        dest.write_bytes(data)
+        att = await asyncio.to_thread(process, Path(chat.workdir), str(dest.relative_to(chat.workdir)))
+        return {**att.to_json(), "sees_images": rt.model_cfg_for(chat).vision}
+
+    @app.get("/api/vision")
+    async def vision_status() -> dict[str, Any]:
+        return {"installed": vision_available()}
+
+    @app.post("/api/vision/enable")
+    async def vision_enable() -> dict[str, Any]:
+        """Only from your click: installs mlx-vlm into iClaude's own .venv (a download)."""
+        if vision_available():
+            return {"installed": True}
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            ["uv", "pip", "install", "--python", sys.executable, "mlx-vlm"],
+            cwd=APP_DIR,
+            capture_output=True,
+            text=True,
+            timeout=1800,
+        )
+        import importlib
+
+        importlib.invalidate_caches()
+        if proc.returncode != 0:
+            raise HTTPException(502, "The install didn't finish: " + (proc.stderr or proc.stdout)[-400:])
+        return {"installed": vision_available()}
 
     @app.get("/api/chats/{cid}/file")
     async def chat_file(cid: str, path: str) -> PlainTextResponse:
@@ -1076,19 +1132,3 @@ def safe_path(chat: Chat, path: str) -> Path:
     if not p.is_file():
         raise HTTPException(404, "file not found")
     return p
-
-
-def attachment_note(workdir: Path, rels: list[str]) -> str:
-    parts = [ATTACH_MARK]
-    for rel in rels:
-        p = (workdir / rel).resolve()
-        line = f"- {rel}"
-        try:
-            if p.stat().st_size <= TEXT_INLINE_LIMIT:
-                content = p.read_text()
-                lang = p.suffix.lstrip(".")
-                line += f"\n```{lang}\n{content}\n```"
-        except (UnicodeDecodeError, OSError):
-            line += " (binary file; use tools to inspect it)"
-        parts.append(line)
-    return "\n".join(parts)

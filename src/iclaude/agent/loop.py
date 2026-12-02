@@ -26,8 +26,10 @@ from ..permissions import check as check_permission
 from ..providers.base import Completion, Provider, TextDelta, ThinkingDelta, complete
 from ..tools.base import Tool, ToolContext, ToolResult
 from .context import (
+    IMAGE_TOKENS,
     SUMMARY_PROMPT,
     TokenCounter,
+    content_text,
     durable_facts,
     new_facts,
     rough_tokens,
@@ -209,9 +211,9 @@ class Agent:
         for m in conv.messages[conv.context_start :]:
             if m.get("ui_only"):
                 continue
-            body = (
-                m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content") or "")
-            )
+            body = content_text(m.get("content"))
+            if isinstance(m.get("content"), list):
+                attachments += IMAGE_TOKENS * sum(1 for c in m["content"] if c.get("type") == "image_url")
             if m.get("tool_calls"):
                 body += json.dumps(m["tool_calls"])
             cut = body.find(ATTACH_MARK) if m.get("role") == "user" else -1
@@ -300,11 +302,20 @@ class Agent:
         return fresh
 
     # -------------------------------------------------------------------- run
-    async def run(self, conv: Conversation, user_text: str | None = None) -> str:
-        """Run until the model stops calling tools. Returns the final assistant text."""
+    async def run(
+        self,
+        conv: Conversation,
+        user_text: str | None = None,
+        parts: list[dict[str, Any]] | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> str:
+        """Run until the model stops calling tools. Returns the final assistant text.
+        ``parts`` are extra content parts (pictures for a model that can see); ``meta`` is kept
+        on the message for the chat view only."""
         self.cancel.clear()
         if user_text is not None:
-            conv.add({"role": "user", "content": user_text})
+            content: Any = [{"type": "text", "text": user_text}, *parts] if parts else user_text
+            conv.add({"role": "user", "content": content, **(meta or {})})
         steps = 0
         errors_in_row = 0
         recent: list[str] = []

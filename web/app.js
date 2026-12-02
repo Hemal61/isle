@@ -124,6 +124,18 @@ function compactionDivider(summary, saved) {
     el("div", { class: "ctx-summary" }, renderMarkdown(summary || "(no summary)"),
       saved && saved.length ? el("div", { class: "small muted" }, "Saved to project memory: " + saved.join("; ")) : null));
 }
+function userBubble(m) {
+  let text = typeof m.content === "string" ? m.content : (m.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
+  const cut = text.indexOf("Attached files (saved in the working folder):");
+  if (cut >= 0 && m.attachments) text = text.slice(0, cut).trim();
+  const b = el("div", { class: "msg user" }, text);
+  if (m.attachments && m.attachments.length) {
+    b.append(el("div", { class: "msg-attach" }, m.attachments.map((a) => a.kind === "image" && S.chat
+      ? el("img", { class: "thumb big", src: rawUrl(a.path), alt: a.name, title: a.name })
+      : el("span", { class: "attach" }, (KIND_ICON[a.kind] || "📎") + " " + a.name))));
+  }
+  return b;
+}
 function renderAll() {
   const box = $("#messages");
   box.innerHTML = "";
@@ -140,7 +152,7 @@ function renderAll() {
         el("div", { class: "ctx-summary" }, renderMarkdown(m.summary))));
       current = null; continue;
     }
-    if (m.role === "user") { current = null; box.append(el("div", { class: "msg user" }, m.content)); continue; }
+    if (m.role === "user") { current = null; box.append(userBubble(m)); continue; }
     if (m.role === "assistant") {
       if (m.notice) { box.append(el("div", { class: "msg notice" }, m.content)); current = null; continue; }
       if (!current) { current = el("div", { class: "msg assistant" }); box.append(current); }
@@ -232,9 +244,10 @@ async function send(text) {
   text = text.trim();
   if (!text) return;
   const attachments = S.attachments.map((a) => a.path);
+  S.lastAttach = S.attachments.map((a) => ({ path: a.path, name: a.name, kind: a.kind, size: a.size }));
   S.attachments = []; renderAttachments();
   $("#input").value = ""; autosize();
-  S.messages.push({ role: "user", content: text + (attachments.length ? `\n\n📎 ${attachments.join(", ")}` : "") });
+  S.messages.push({ role: "user", content: text, attachments: S.lastAttach || [] });
   renderAll();
   setRunning(true);
 
@@ -1443,16 +1456,48 @@ async function uploadFiles(files) {
   }
   renderAttachments();
 }
+const KIND_ICON = { image: "🖼", pdf: "📄", document: "📝", text: "📃", binary: "📦" };
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+function rawUrl(path) { return `/api/chats/${S.chat.id}/raw/${path.split("/").map(encodeURIComponent).join("/")}`; }
 function renderAttachments() {
   const box = $("#attach-list"); box.innerHTML = "";
-  S.attachments.forEach((a, i) => box.append(el("span", { class: "attach" }, "📎 " + a.name, " ",
-    el("button", { class: "icon-btn small", onclick: () => { S.attachments.splice(i, 1); renderAttachments(); } }, "✕"))));
+  const win = S.ctx && S.ctx.window > 1000 ? S.ctx.window : 32768, used = (S.ctx && S.ctx.used) || 0;
+  let total = 0;
+  S.attachments.forEach((a, i) => {
+    const inl = a.inline ? a.tokens : 0;
+    total += inl;
+    const over = (used + total) / win > 0.6;
+    const tip = [`${a.kind}, ${fmtSize(a.size)}`, a.inline ? `about ${a.tokens.toLocaleString()} tokens in the message` : a.tokens ? `long: iClaude will read it in parts (about ${a.tokens.toLocaleString()} tokens in total)` : "", a.note || "", a.kind === "image" && !a.sees_images ? "This model can't see images; using extracted text." : ""].filter(Boolean).join("\n");
+    box.append(el("span", { class: "attach" + (over ? " warn" : ""), title: tip },
+      a.kind === "image" ? el("img", { class: "thumb", src: rawUrl(a.path), alt: "" }) : el("span", {}, KIND_ICON[a.kind] || "📎"),
+      el("span", { class: "aname" }, a.name),
+      el("span", { class: "small muted" }, ` ${fmtSize(a.size)}${a.inline && a.tokens ? ` · ~${a.tokens >= 1000 ? (a.tokens / 1000).toFixed(1) + "K" : a.tokens} tok` : ""}`),
+      over ? el("span", { class: "small", title: "This would fill more than 60% of the context" }, " ⚠") : null,
+      el("button", { class: "icon-btn small", "aria-label": `Remove ${a.name}`, onclick: () => { S.attachments.splice(i, 1); renderAttachments(); } }, "✕")));
+  });
+  const img = S.attachments.find((a) => a.kind === "image" && !a.sees_images);
+  if (img) {
+    const hint = el("span", { class: "small muted attach-hint" }, "This model can't see images; it gets the text found in them. ");
+    api("/api/vision").then((v) => {
+      if (!v.installed) hint.append(el("button", { class: "linkish", onclick: async (e) => {
+        if (!confirm("Download mlx-vlm (about 10–20 MB) into iClaude's own folder so models that can see pictures can be used? It doesn't change any other app.")) return;
+        e.target.disabled = true; e.target.textContent = "Installing…";
+        try { await api("/api/vision/enable", { method: "POST" }); e.target.textContent = "Installed. Pick a vision model (e.g. Gemma 4) in the model picker."; }
+        catch (err) { e.target.textContent = err.message; }
+      } }, "Enable image understanding"));
+    });
+    box.append(hint);
+  }
 }
 
 /* ---------------------------------------------------------------- wiring */
 function autosize() { const t = $("#input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 240) + "px"; }
 function bind() {
   $("#input").addEventListener("input", autosize);
+  $("#input").addEventListener("paste", (e) => {
+    const files = [...((e.clipboardData && e.clipboardData.files) || [])];
+    if (files.length) { e.preventDefault(); uploadFiles(files.map((f, i) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}-${i}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type }))); }
+  });
   $("#input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("#input").value); }
   });

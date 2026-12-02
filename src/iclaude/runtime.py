@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import sys
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from typing import Any
 import httpx
 
 from .agent import Agent, AgentServices, Conversation
+from .attachments import vision_available
 from .config import MCPServerConfig, ModelConfig, Paths, Settings, save_settings
 from .hardware import MemorySnapshot, read_memory
 from .mcp_auth import OAuthManager, PendingSignIn, TokenStore
@@ -316,14 +318,30 @@ class Runtime:
             )
         path = lm.path if lm is not None and lm.source == "lmstudio" else want
         port = base.swap_port
+        command = [base.server_bin, "--model", path, "--host", "127.0.0.1", "--port", str(port)]
+        sees = any(c.repo == want and c.vision for c in CATALOG) and vision_available()
+        if sees:
+            # A model that can see needs mlx-vlm's server (installed with "Enable image understanding").
+            command = [
+                sys.executable,
+                "-m",
+                "mlx_vlm.server",
+                "--model",
+                path,
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ]
         return base.model_copy(
             update={
                 "name": want.split("/")[-1],
                 "model": path,
                 "base_url": f"http://127.0.0.1:{port}/v1",
                 "manage": True,
-                "command": [base.server_bin, "--model", path, "--host", "127.0.0.1", "--port", str(port)],
+                "command": command,
                 "context_window": ctx,
+                "vision": sees,
             }
         )
 
@@ -479,7 +497,13 @@ class Runtime:
             elif inner.get("type") == "compacted":
                 self.store.record_call(chat_id, {"subagent": ev is not inner}, kind="compaction")
 
-    def start_run(self, chat: Chat, text: str) -> Run:
+    def start_run(
+        self,
+        chat: Chat,
+        text: str,
+        parts: list[dict[str, Any]] | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> Run:
         if chat.id in self.runs:
             raise RuntimeError("This chat is already running.")
         run = Run(chat.id, None, asyncio.Queue())  # type: ignore[arg-type]
@@ -497,7 +521,7 @@ class Runtime:
                 if problem:
                     await run.queue.put({"type": "error", "text": problem})
                     return
-                await run.agent.run(conv, text)
+                await run.agent.run(conv, text, parts, meta)
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:

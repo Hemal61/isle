@@ -18,12 +18,30 @@ def to_model(msg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+IMAGE_TOKENS = 800  # rough cost of one picture for a vision model
+
+
+def content_text(content: Any) -> str:
+    """The text of a message's content (pictures are not counted as text)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type") == "text"
+        )
+    return json.dumps(content or "")
+
+
 def rough_tokens(messages: list[dict[str, Any]]) -> int:
     """About 3.5 characters per token for English and code, plus a little per message."""
     chars = 0
     for m in messages:
         c = m.get("content")
-        chars += len(c) if isinstance(c, str) else len(json.dumps(c or ""))
+        chars += len(content_text(c))
+        if isinstance(c, list):
+            chars += int(3.5 * IMAGE_TOKENS) * sum(
+                1 for x in c if isinstance(x, dict) and x.get("type") == "image_url"
+            )
         if m.get("tool_calls"):
             chars += len(json.dumps(m["tool_calls"]))
         chars += 16
@@ -77,7 +95,7 @@ def transcript(messages: list[dict[str, Any]], limit: int = 2000) -> str:
                 fn = tc.get("function", {})
                 lines.append(f"[assistant called {fn.get('name')}] {str(fn.get('arguments'))[:400]}")
         else:
-            lines.append(f"User: {str(m.get('content', ''))[:limit]}")
+            lines.append(f"User: {content_text(m.get('content', ''))[:limit]}")
     return "\n".join(lines)
 
 
