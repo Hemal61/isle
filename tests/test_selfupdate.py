@@ -1,4 +1,4 @@
-"""'Improve iClaude': worktree branches, checks, Apply, rollback and undo, in a throwaway git repo."""
+"""'Improve Isle': worktree branches, checks, Apply, rollback and undo, in a throwaway git repo."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from iclaude.agent import Agent, Conversation
-from iclaude.config import AgentConfig
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import call, say
-from iclaude.selfupdate import SelfUpdater, destructive_patterns
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent import Agent, Conversation
+from isle.config import AgentConfig
+from isle.providers import FakeProvider
+from isle.providers.fake import call, say
+from isle.selfupdate import SelfUpdater, destructive_patterns
+from isle.tools import BUILTIN_TOOLS
 
 ROLLBACK = Path(__file__).resolve().parents[1] / "launcher" / "rollback.sh"
 PERMS = 'DESTRUCTIVE_PATTERNS = [\n    r"\\brm\\b",\n    r"\\bsudo\\b",\n]\n'
@@ -24,11 +24,11 @@ def git(repo: Path, *args: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    r = tmp_path / "iclaude"
+    r = tmp_path / "isle"
     (r / "web").mkdir(parents=True)
-    (r / "src" / "iclaude").mkdir(parents=True)
+    (r / "src" / "isle").mkdir(parents=True)
     (r / "web" / "app.css").write_text(".ring { top: 0; }\n")
-    (r / "src" / "iclaude" / "permissions.py").write_text(PERMS)
+    (r / "src" / "isle" / "permissions.py").write_text(PERMS)
     (r / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["fastapi>=0.1"]\n')
     git(r, "init", "-q", "-b", "main")
     git(r, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
@@ -92,18 +92,18 @@ def test_security_changes_need_a_second_confirmation_and_guards_cannot_be_weaken
 ) -> None:
     up = updater(repo, tmp_path / "data")
     slug, wt = up.start("tweak permissions")
-    (wt / "src" / "iclaude" / "permissions.py").write_text(PERMS.replace('    r"\\bsudo\\b",\n', ""))
+    (wt / "src" / "isle" / "permissions.py").write_text(PERMS.replace('    r"\\bsudo\\b",\n', ""))
     res = up.check(slug)
     assert res.weakens_guards == ["\\bsudo\\b"] and not res.ok
     with pytest.raises(RuntimeError, match="removes destructive-action guards"):
         up.apply(slug, backup=lambda: tmp_path)
     slug2, wt2 = up.start("stricter permissions")
-    (wt2 / "src" / "iclaude" / "permissions.py").write_text(PERMS.replace("]\n", '    r"\\bkill\\b",\n]\n'))
+    (wt2 / "src" / "isle" / "permissions.py").write_text(PERMS.replace("]\n", '    r"\\bkill\\b",\n]\n'))
     (wt2 / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["fastapi>=0.1", "leftpad"]\n')
     res2 = up.check(slug2)
     assert (
         res2.ok
-        and res2.touches_security == ["src/iclaude/permissions.py"]
+        and res2.touches_security == ["src/isle/permissions.py"]
         and res2.new_dependencies == ["leftpad"]
     )
     with pytest.raises(PermissionError, match="touches security"):
@@ -111,7 +111,7 @@ def test_security_changes_need_a_second_confirmation_and_guards_cannot_be_weaken
     with pytest.raises(PermissionError, match="adds dependencies"):
         up.apply(slug2, backup=lambda: tmp_path, confirm_security=True)
     up.apply(slug2, backup=lambda: tmp_path, confirm_security=True, approve_dependencies=True)
-    assert destructive_patterns((repo / "src" / "iclaude" / "permissions.py").read_text()) >= {
+    assert destructive_patterns((repo / "src" / "isle" / "permissions.py").read_text()) >= {
         "\\brm\\b",
         "\\bsudo\\b",
     }
@@ -150,22 +150,22 @@ def test_discard_removes_the_branch(repo: Path, tmp_path: Path) -> None:
     up = updater(repo, tmp_path / "data")
     slug, wt = up.start("never mind")
     up.discard(slug)
-    assert not wt.exists() and f"iclaude-self/{slug}" not in git(repo, "branch")
+    assert not wt.exists() and f"isle-self/{slug}" not in git(repo, "branch")
 
 
 def test_improve_api_flow(repo: Path, tmp_path: Path, paths) -> None:
     from conftest import TEST_HOSTS, make_test_client
 
-    from iclaude.config import Settings
-    from iclaude.runtime import Runtime
-    from iclaude.server import create_app
+    from isle.config import Settings
+    from isle.runtime import Runtime
+    from isle.server import create_app
 
     rt = Runtime(paths, Settings(), manage_model=False)
-    rt.selfupdate = updater(repo, tmp_path / "data")  # never the real iClaude repo in tests
+    rt.selfupdate = updater(repo, tmp_path / "data")  # never the real Isle repo in tests
     with make_test_client(create_app(rt, allowed_hosts=TEST_HOSTS)) as c:
         r = c.post("/api/self/start", json={"request": "Make the ring bigger"}).json()
         cid = r["chat"]["id"]
-        assert r["chat"]["self_slug"] and r["message"].startswith("[Improve iClaude]")
+        assert r["chat"]["self_slug"] and r["message"].startswith("[Improve Isle]")
         wt = Path(r["chat"]["workdir"])
         (wt / "web" / "app.css").write_text(".ring { top: 0; scale: 1.2; }\n")
         chk = c.post(f"/api/chats/{cid}/self/check").json()["check"]

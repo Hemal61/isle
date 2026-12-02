@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from iclaude.config import Paths, Settings
-from iclaude.hardware import GB, MemorySnapshot, ModelProcess, parse_model_processes, parse_vm_stat
-from iclaude.model_manager import ModelManager
-from iclaude.models import KVParams, LocalModel, check_fit, kv_bytes, kv_params, need_bytes, scan_hf_cache
-from iclaude.runtime import Runtime
-from iclaude.storage import Chat
+from isle.config import Paths, Settings
+from isle.hardware import GB, MemorySnapshot, ModelProcess, parse_model_processes, parse_vm_stat
+from isle.model_manager import ModelManager
+from isle.models import KVParams, LocalModel, check_fit, kv_bytes, kv_params, need_bytes, scan_hf_cache
+from isle.runtime import Runtime
+from isle.storage import Chat
 
 QWEN_HYBRID = {
     "model_type": "qwen3_5",
@@ -83,7 +83,7 @@ def test_fit_levels_and_advice() -> None:
     assert red.level == "red"
     assert "Needs ~" in red.message and "available" in red.message and "Pattern Tutor" in red.message
     assert "smaller context" in red.message
-    # iClaude's own server is stopped before a swap, so its memory counts as available
+    # Isle's own server is stopped before a swap, so its memory counts as available
     own = ModelProcess(2, 20 * GB, "mlx_lm", "old", 8081)
     assert (
         check_fit(25 * GB, p, 8192, mem(available=15, servers=[own]), own_rss=20 * GB, own_pids=(2,)).level
@@ -150,7 +150,7 @@ def test_other_models_run_in_icaudes_own_server_never_on_8080(paths: Paths) -> N
 
 
 async def test_red_preflight_blocks_the_load_without_stopping_anything(paths: Paths) -> None:
-    from iclaude.pool import PoolError
+    from isle.pool import PoolError
 
     rt = make_rt(paths)
     big = "mlx-community/Huge-4bit"
@@ -193,7 +193,7 @@ async def test_model_manager_refuses_another_apps_different_model(paths: Paths, 
 def test_chat_model_columns_are_migrated(paths: Paths) -> None:
     import sqlite3
 
-    from iclaude.storage import Store
+    from isle.storage import Store
 
     conn = sqlite3.connect(paths.db)
     conn.executescript(
@@ -214,7 +214,7 @@ def test_chat_model_columns_are_migrated(paths: Paths) -> None:
 
 
 def test_meter_updates_are_saved_without_reordering_chats(paths: Paths) -> None:
-    from iclaude.storage import Store
+    from isle.storage import Store
 
     store = Store(paths)
     a = store.create_chat("a")
@@ -227,8 +227,8 @@ def test_meter_updates_are_saved_without_reordering_chats(paths: Paths) -> None:
 
 
 def test_every_catalog_model_has_a_sourced_comparison_line() -> None:
-    from iclaude.model_compare import comparison
-    from iclaude.models import CATALOG
+    from isle.model_compare import comparison
+    from isle.models import CATALOG
 
     for c in CATALOG:
         comp = comparison(c.repo)
@@ -259,7 +259,7 @@ def _fake_repo(hub: Path, repo: str, shards_present: list[str]) -> Path:
 def test_paused_downloads_are_not_models_and_auto_never_uses_them(
     tmp_path: Path, paths: Paths, monkeypatch
 ) -> None:
-    from iclaude.models import partial_downloads
+    from isle.models import partial_downloads
 
     repo = "mlx-community/Qwen3.6-35B-A3B-4bit"
     snap = _fake_repo(tmp_path, repo, ["model-00001-of-00002.safetensors"])

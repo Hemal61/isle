@@ -12,7 +12,7 @@ build/
 *.egg-info/
 
 # --- the generated app bundle (rebuild with ./launcher/make_app.sh)
-iClaude.app/
+Isle.app/
 *.app/
 
 # --- secrets and local settings (never commit these)
@@ -32,7 +32,7 @@ config.local.json
 *.mlpackage/
 models/
 
-# --- local data, logs and outputs (your data lives in ~/Library/Application Support/iClaude)
+# --- local data, logs and outputs (your data lives in ~/Library/Application Support/Isle)
 logs/
 *.log
 chats.db
@@ -44,8 +44,8 @@ imports/
 attachments/
 workspaces/
 self-updates/
-.iclaude-worktrees/
-.iclaude/
+.isle-worktrees/
+.isle/
 
 # --- personal notes and handoffs
 notes/

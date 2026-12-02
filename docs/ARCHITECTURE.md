@@ -1,6 +1,6 @@
 # Architecture
 
-iClaude is a local web app with a native window. A FastAPI server holds everything; a plain HTML, CSS and JS front end talks to it over a token-protected local API; models run in separate MLX server processes.
+Isle is a local web app with a native window. A FastAPI server holds everything; a plain HTML, CSS and JS front end talks to it over a token-protected local API; models run in separate MLX server processes.
 
 ## The big picture
 
@@ -12,7 +12,7 @@ flowchart LR
   UI -- "HTTP + SSE<br/>127.0.0.1:8770<br/>token + Host/Origin checks" --> API["FastAPI server<br/>server.py"]
   API --> RT["Runtime<br/>runtime.py"]
   RT --> AG["Agent loop<br/>agent/loop.py"]
-  RT --> ST[("SQLite chats + stats<br/>memory, rules, skills<br/>~/Library/Application Support/iClaude")]
+  RT --> ST[("SQLite chats + stats<br/>memory, rules, skills<br/>~/Library/Application Support/Isle")]
   RT --> RO["Router<br/>router.py"]
   RT --> PO["Model pool<br/>pool.py"]
   AG --> TL["Built-in tools<br/>tools/ + permissions.py"]
@@ -73,7 +73,7 @@ sequenceDiagram
 | Storage | `storage.py`, `config.py` | SQLite chats and stats, Markdown memory, JSON config, backups |
 | Skills and rules | `skills.py`, `rules.py` | Skill library with keyword suggestions; rules from settings and the working folder |
 | Continue from Claude | `bridge.py` | Paste, claude.ai export, Claude Code sessions → summary + transcript |
-| Improve iClaude | `selfupdate.py`, `launcher/rollback.sh` | Worktree branch → checks → Apply with tag → health check → rollback / undo |
+| Improve Isle | `selfupdate.py`, `launcher/rollback.sh` | Worktree branch → checks → Apply with tag → health check → rollback / undo |
 | Attachments | `attachments.py` | Limits, type detection, PDFKit / textutil / Vision OCR extraction, image parts |
 
 ## Model pool and router
@@ -91,22 +91,22 @@ flowchart TD
   SC --> P["Pool.acquire(model)"]
   P --> FIT{"Fit check"}
   FIT -->|fits| LOAD["Load on a free port 8081+"]
-  FIT -->|"fits after unloading idle (LRU)"| EV["Unload idle iClaude models"] --> LOAD
+  FIT -->|"fits after unloading idle (LRU)"| EV["Unload idle Isle models"] --> LOAD
   FIT -->|"busy models hold memory"| W["Wait for memory (X is finishing)"] --> FIT
   FIT -->|"never fits"| ERR["Explain and stop"]
 ```
 
-Never unloaded: models with active runs (refcount > 0), servers started by other apps, and iClaude servers that another process is connected to.
+Never unloaded: models with active runs (refcount > 0), servers started by other apps, and Isle servers that another process is connected to.
 
 ## Self-update flow
 
 ```mermaid
 flowchart LR
-  A["✨ Improve: describe a change"] --> B["git worktree add<br/>branch iclaude-self/slug"]
+  A["✨ Improve: describe a change"] --> B["git worktree add<br/>branch isle-self/slug"]
   B --> C["Agent edits the worktree"]
   C --> D["Check: commit, pytest, ruff,<br/>headless start on a spare port"]
   D --> E{"Update ready card"}
-  E -->|Apply| F["Backup data → tag iclaude-good-… → merge"]
+  E -->|Apply| F["Backup data → tag isle-good-… → merge"]
   F --> G["Restart → launcher health check (60 s)"]
   G -->|OK| H["Done"]
   G -->|fails| I["rollback.sh: reset to tag, notify"]

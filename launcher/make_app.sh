@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds iClaude.app (the double-click launcher) next to this project.
-# Usage: ./launcher/make_app.sh            -> creates ./iClaude.app
-# You can then drag iClaude.app to your Dock or Applications folder; it remembers where the project lives.
+# Builds Isle.app (the double-click launcher) next to this project.
+# Usage: ./launcher/make_app.sh            -> creates ./Isle.app
+# You can then drag Isle.app to your Dock or Applications folder; it remembers where the project lives.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$HERE/iClaude.app"
+APP="$HERE/Isle.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$HERE/assets/logo/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
@@ -16,48 +16,48 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>iClaude</string>
-  <key>CFBundleDisplayName</key><string>iClaude</string>
-  <key>CFBundleIdentifier</key><string>local.iclaude.app</string>
+  <key>CFBundleName</key><string>Isle</string>
+  <key>CFBundleDisplayName</key><string>Isle</string>
+  <key>CFBundleIdentifier</key><string>com.hemal.isle</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleExecutable</key><string>iClaude</string>
+  <key>CFBundleExecutable</key><string>Isle</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 PLIST
-cat > "$APP/Contents/MacOS/iClaude" <<SCRIPT
+cat > "$APP/Contents/MacOS/Isle" <<SCRIPT
 #!/bin/bash
-# iClaude launcher: starts the server, the model and the window. Quitting stops them all.
+# Isle launcher: starts the server, the model and the window. Quitting stops them all.
 PROJECT="$HERE"
 export PATH="\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH"
-LOGDIR="\${ICLAUDE_HOME:-\$HOME/Library/Application Support/iClaude}/logs"
+LOGDIR="\${ISLE_HOME:-\$HOME/Library/Application Support/Isle}/logs"
 mkdir -p "\$LOGDIR"
 LOG="\$LOGDIR/launcher.log"
 # keep the log small: start over when it passes 1 MB
 [ -f "\$LOG" ] && [ "\$(stat -f%z "\$LOG")" -gt 1048576 ] && mv -f "\$LOG" "\$LOG.old"
 if ! cd "\$PROJECT" 2>/dev/null; then
-  osascript -e "display alert \"iClaude\" message \"Can't find the iClaude project at \$PROJECT. Rebuild the launcher with launcher/make_app.sh.\""
+  osascript -e "display alert \"Isle\" message \"Can't find the Isle project at \$PROJECT. Rebuild the launcher with launcher/make_app.sh.\""
   exit 1
 fi
 if ! command -v uv >/dev/null 2>&1; then
-  osascript -e 'display alert "iClaude" message "uv is not installed, so iClaude cannot start."'
+  osascript -e 'display alert "Isle" message "uv is not installed, so Isle cannot start."'
   exit 1
 fi
-DATA="\${ICLAUDE_HOME:-\$HOME/Library/Application Support/iClaude}"
+DATA="\${ISLE_HOME:-\$HOME/Library/Application Support/Isle}"
 PENDING="\$DATA/self-updates/pending"
-echo "=== \$(date) launching iClaude" >> "\$LOG"
+echo "=== \$(date) launching Isle" >> "\$LOG"
 if [ ! -f "\$PENDING" ]; then
-  exec uv run --offline --extra desktop iclaude >> "\$LOG" 2>&1
+  exec uv run --offline --extra desktop isle >> "\$LOG" 2>&1
 fi
 # First start after a self-update: check it comes up within 60 s, or roll back automatically.
 PORT=\$(grep -o '"port": *[0-9]*' "\$DATA/config.json" 2>/dev/null | grep -o '[0-9]*\$')
 PORT=\${PORT:-8770}
 echo "checking the first start after a self-update (port \$PORT)" >> "\$LOG"
-uv run --offline --extra desktop iclaude >> "\$LOG" 2>&1 &
+uv run --offline --extra desktop isle >> "\$LOG" 2>&1 &
 PID=\$!
 OK=0
 for i in \$(seq 1 60); do
@@ -74,10 +74,10 @@ fi
 echo "self-update failed to start: rolling back" >> "\$LOG"
 pkill -TERM -P \$PID 2>/dev/null; kill \$PID 2>/dev/null
 "\$(dirname "\$0")/../Resources/rollback.sh" "\$PROJECT" "\$DATA" >> "\$LOG" 2>&1
-osascript -e 'display notification "The last update did not start, so iClaude went back to the previous version." with title "iClaude"' 2>/dev/null
-exec uv run --offline --extra desktop iclaude >> "\$LOG" 2>&1
+osascript -e 'display notification "The last update did not start, so Isle went back to the previous version." with title "Isle"' 2>/dev/null
+exec uv run --offline --extra desktop isle >> "\$LOG" 2>&1
 SCRIPT
-chmod +x "$APP/Contents/MacOS/iClaude"
+chmod +x "$APP/Contents/MacOS/Isle"
 # Refresh the Finder icon cache for this bundle.
 touch "$APP"
 echo "Built $APP"

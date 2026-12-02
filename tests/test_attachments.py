@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.agent.loop import ATTACH_MARK
-from iclaude.attachments import (
+from isle.agent.loop import ATTACH_MARK
+from isle.attachments import (
     MAX_BYTES,
     AttachmentError,
     attachment_note,
@@ -19,11 +19,11 @@ from iclaude.attachments import (
     ocr_text,
     process,
 )
-from iclaude.config import Paths, Settings
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import say
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
+from isle.config import Paths, Settings
+from isle.providers import FakeProvider
+from isle.providers.fake import say
+from isle.runtime import Runtime
+from isle.server import create_app
 
 
 def test_limits_and_programs_are_refused() -> None:
@@ -53,6 +53,7 @@ def test_text_code_csv_and_big_files(tmp_path: Path) -> None:
     assert kind_of(tmp_path / make(tmp_path, "blob.bin", b"\x00\x01\x02")) == "binary"
 
 
+@pytest.mark.macos
 @pytest.mark.skipif(not shutil.which("textutil"), reason="macOS only")
 def test_documents_with_textutil_and_pdfkit(tmp_path: Path) -> None:
     src = tmp_path / "r.txt"
@@ -105,6 +106,7 @@ def _text_png(path: Path) -> bool:
     return True
 
 
+@pytest.mark.macos
 def test_pictures_are_read_on_device_when_the_model_cannot_see(tmp_path: Path) -> None:
     (tmp_path / "attachments").mkdir()
     if (
@@ -145,7 +147,7 @@ def test_upload_and_send(paths: Paths, monkeypatch) -> None:
         # a model that can see gets the picture itself, as an image_url part
         png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
         c.post(f"/api/chats/{cid}/upload", files={"file": ("pic.png", png)})
-        from iclaude.router import Route
+        from isle.router import Route
 
         monkeypatch.setattr(
             rt, "plan_route", lambda *a, **k: Route("m-vision", "pictures attached", "images", True)

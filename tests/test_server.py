@@ -9,11 +9,11 @@ import pytest
 from conftest import TEST_HOSTS, make_test_client
 from fastapi.testclient import TestClient
 
-from iclaude.config import Paths, Settings
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import call, say
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
+from isle.config import Paths, Settings
+from isle.providers import FakeProvider
+from isle.providers.fake import call, say
+from isle.runtime import Runtime
+from isle.server import create_app
 
 
 @pytest.fixture
@@ -41,10 +41,10 @@ def test_ui_and_assets_are_served_locally(make_client):
     client, _ = make_client([])
     with client:
         html = client.get("/").text
-        assert "iClaude" in html and "http" not in html.replace("http-equiv", "")  # no external URLs
+        assert "Isle" in html and "http" not in html.replace("http-equiv", "")  # no external URLs
         assert client.get("/static/vendor/marked.min.js").status_code == 200
         assert client.get("/static/app.js").status_code == 200
-        assert client.get("/assets/logo/iclaude.svg").status_code == 200
+        assert client.get("/assets/logo/isle.svg").status_code == 200
 
 
 def test_chat_roundtrip_with_streaming(make_client):
@@ -125,14 +125,14 @@ def test_projects_memory_upload_and_settings(make_client, tmp_path):
 def test_update_proposals_flow(make_client, paths, monkeypatch):
     import httpx
 
-    from iclaude import updates as up
+    from isle import updates as up
 
     proposal = json.dumps(
         [
             {
                 "title": "Add a /compact slash command",
                 "claude_feature": "Claude Code /compact",
-                "iclaude_version": "Type /compact in the composer",
+                "isle_version": "Type /compact in the composer",
                 "effort": "small",
                 "files": ["web/app.js"],
             }
@@ -159,6 +159,6 @@ def test_update_proposals_flow(make_client, paths, monkeypatch):
         again = client.post("/api/updates/check").json()  # same content: nothing new, no model call
         assert again["new"] == []
         a = client.post(f"/api/updates/{pid}/approve").json()
-        assert "git checkout -b iclaude-update/add-a-compact-slash-command" in a["task"]
+        assert "git checkout -b isle-update/add-a-compact-slash-command" in a["task"]
         assert a["chat"]["mode"] == "ask"
         assert client.get("/api/updates").json()[0]["status"] == "approved"

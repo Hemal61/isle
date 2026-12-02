@@ -2,7 +2,7 @@
 # Double-click once: downloads the two models Auto mode uses, and turns on image understanding.
 #   1. Qwen3.6-35B-A3B (4-bit, ~20 GB): fast agentic model for coding, tools and subagents
 #   2. Gemma 4 26B-A4B (4-bit, ~15 GB): a model that can see pictures
-#   3. mlx-vlm, installed into iClaude's own .venv only (needed to show pictures to Gemma)
+#   3. mlx-vlm, installed into Isle's own .venv only (needed to show pictures to Gemma)
 # Models go into the normal Hugging Face cache (~/.cache/huggingface/hub), like the app's
 # Download button. Nothing is loaded into memory, and Pattern Tutor is not touched.
 cd "$(dirname "$0")" || exit 1
@@ -49,14 +49,14 @@ PY
 done
 
 echo
-echo "== Step 4/4: enabling image understanding (mlx-vlm into iClaude's own .venv)"
-[ -x ".venv/bin/python" ] || fail "iClaude's .venv is missing. Run 'Set up iClaude.command' first."
+echo "== Step 4/4: enabling image understanding (mlx-vlm into Isle's own .venv)"
+[ -x ".venv/bin/python" ] || fail "Isle's .venv is missing. Run 'Set up Isle.command' first."
 uv pip install --python .venv/bin/python mlx-vlm || fail "installing mlx-vlm didn't finish."
 .venv/bin/python -I -c "import mlx_vlm; print('mlx-vlm', getattr(mlx_vlm, '__version__', 'ok'))" \
   || fail "mlx-vlm is installed but can't be imported."
 .venv/bin/python -I -m mlx_vlm.server --help 2>&1 | grep -q -- "--port" \
-  || echo "Note: mlx_vlm.server's options look different from what iClaude expects. Tell Claude in the thread."
+  || echo "Note: mlx_vlm.server's options look different from what Isle expects. Tell Claude in the thread."
 
 echo
-echo "Done. Open iClaude, click the model chip: both models should be listed under 'On this Mac'."
+echo "Done. Open Isle, click the model chip: both models should be listed under 'On this Mac'."
 read -r -p "Press Enter to close..."

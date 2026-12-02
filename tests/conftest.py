@@ -1,24 +1,35 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from iclaude.agent import Agent, AgentServices, Conversation
-from iclaude.config import AgentConfig, Paths
-from iclaude.providers import FakeProvider
-from iclaude.secrets_store import MemoryStore
-from iclaude.skills import SkillLibrary
-from iclaude.storage import Memory, Store
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent import Agent, AgentServices, Conversation
+from isle.config import AgentConfig, Paths
+from isle.providers import FakeProvider
+from isle.secrets_store import MemoryStore
+from isle.skills import SkillLibrary
+from isle.storage import Memory, Store
+from isle.tools import BUILTIN_TOOLS
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Tests marked ``macos`` (sandbox-exec, Keychain, PDFKit, Vision) only run on a Mac."""
+    if sys.platform == "darwin":
+        return
+    skip = pytest.mark.skip(reason="needs macOS")
+    for item in items:
+        if "macos" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
 def no_real_keychain(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
     """Tests never touch the real macOS Keychain."""
     store = MemoryStore()
-    monkeypatch.setattr("iclaude.runtime.default_store", lambda: store)
+    monkeypatch.setattr("isle.runtime.default_store", lambda: store)
     return store
 
 
@@ -28,7 +39,7 @@ TEST_HOSTS = ("127.0.0.1", "localhost", "testserver")
 def make_test_client(app: Any) -> Any:
     from fastapi.testclient import TestClient
 
-    return TestClient(app, headers={"X-iClaude-Token": app.state.api_token})
+    return TestClient(app, headers={"X-Isle-Token": app.state.api_token})
 
 
 @pytest.fixture

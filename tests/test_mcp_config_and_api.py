@@ -12,12 +12,12 @@ import pytest
 from conftest import TEST_HOSTS, make_test_client
 from fixtures.fake_remote_mcp import FakeServer
 
-from iclaude.config import MCPServerConfig, Paths, Settings, load_settings
-from iclaude.mcp_import import MASK, ParseError, masked, parse_servers, scan
-from iclaude.mcp_secrets import externalize, oauth_account, resolve
-from iclaude.runtime import Runtime
-from iclaude.secrets_store import MemoryStore, is_ref, looks_secret
-from iclaude.server import create_app
+from isle.config import MCPServerConfig, Paths, Settings, load_settings
+from isle.mcp_import import MASK, ParseError, masked, parse_servers, scan
+from isle.mcp_secrets import externalize, oauth_account, resolve
+from isle.runtime import Runtime
+from isle.secrets_store import MemoryStore, is_ref, looks_secret
+from isle.server import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures"
 IMPORT_HOME = FIXTURES / "import_home"
@@ -231,8 +231,8 @@ def test_api_needs_token_and_rejects_foreign_hosts_and_origins(paths: Paths) -> 
     app = create_app(rt, api_token="t0k", allowed_hosts=TEST_HOSTS)
     with TestClient(app) as c:
         assert c.get("/api/status").status_code == 401  # no token
-        assert c.get("/api/status", headers={"X-iClaude-Token": "wrong"}).status_code == 401
-        ok = {"X-iClaude-Token": "t0k"}
+        assert c.get("/api/status", headers={"X-Isle-Token": "wrong"}).status_code == 401
+        ok = {"X-Isle-Token": "t0k"}
         assert c.get("/api/status", headers=ok).status_code == 200
         assert (
             c.get("/api/status", headers={**ok, "Host": "evil.example"}).status_code == 403
@@ -253,7 +253,7 @@ def test_api_needs_token_and_rejects_foreign_hosts_and_origins(paths: Paths) -> 
 
 
 def test_import_all_adds_everything_off_with_secrets_in_keychain(paths: Paths) -> None:
-    from iclaude.mcp_import import import_all
+    from isle.mcp_import import import_all
 
     kc = MemoryStore()
     rows, _ = import_all(paths, kc, home=IMPORT_HOME)

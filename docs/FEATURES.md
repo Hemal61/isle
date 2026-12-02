@@ -1,6 +1,6 @@
-# iClaude features
+# Isle features
 
-This list is what iClaude can already do. The "Check Claude updates" button compares new Claude release notes against it, so keep it up to date when you add features.
+This list is what Isle can already do. The "Check Claude updates" button compares new Claude release notes against it, so keep it up to date when you add features.
 
 ## Model
 - Any OpenAI-compatible local server behind one provider interface (MLX by default; Ollama, LM Studio, llama.cpp, vLLM by config).
@@ -26,12 +26,12 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 ## Models
 - Model picker: models in the Hugging Face cache and LM Studio, models served by Ollama or LM Studio, and a recommended catalog (verified repos, exact sizes) with Download buttons (only on click).
 - Memory pre-flight check before loading: weights + KV cache (per layer type) × 1.10 + 2 GB, compared with the GPU limit, free memory and other model servers; green / amber (asks) / red (blocked, with advice). Re-checked before launch; a banner offers to stop generating under memory pressure.
-- Swapping never touches another app's server: iClaude's own server runs other models on port 8081. Per-chat model and context, default in settings.
+- Swapping never touches another app's server: Isle's own server runs other models on port 8081. Per-chat model and context, default in settings.
 - "Comparable to" lines with verified, sourced benchmark numbers (vendor-reported where so).
 
 ## Auto model mode
 - Auto (the default) picks a model per task with editable rules: pictures → a model that can see; High/Max effort → strongest; subagents → fast; long conversations → largest context; tool-heavy coding → fast agentic; short requests → fastest already loaded. A switching penalty prevents thrashing; a chosen model overrides per chat.
-- Model pool: several iClaude-owned servers (ports 8081+) with refcounts, LRU unloading of idle models, "Waiting for memory" when busy models hold the memory, idle unload after 10 minutes and under memory pressure. Another app's server (Pattern Tutor) is shared and never stopped.
+- Model pool: several Isle-owned servers (ports 8081+) with refcounts, LRU unloading of idle models, "Waiting for memory" when busy models hold the memory, idle unload after 10 minutes and under memory pressure. Another app's server (Pattern Tutor) is shared and never stopped.
 - Replies show which model answered and why; a Models in memory panel with Unload; routing decisions in Token statistics.
 - Asks before sharing another app's loaded model or loading when other apps make memory tight (Share / Wait / Smaller / Load anyway / Cancel, remembered per app); never stops another app's process.
 - Paused downloads are never used; they show Paused (X of Y GB) with Resume.
@@ -45,19 +45,19 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 ## Connectors, skills and rules
 - Connectors screen: 22 verified connectors with source links (MCP reference servers, Xcode, Shopify Dev, GitHub, Notion, Linear, Slack, Metricool, Robinhood Trading, Google Workspace); "Browse more" searches the official MCP Registry only on click (community, unverified).
 - Skills screen: create, edit, delete, on/off, import Claude SKILL.md folders; matching skills are suggested in the prompt.
-- Rules: global and per-project, plus CLAUDE.md, AGENTS.md and .iclaude/rules.md from the working folder; a Rules chip per chat.
+- Rules: global and per-project, plus CLAUDE.md, AGENTS.md and .isle/rules.md from the working folder; a Rules chip per chat.
 
 ## Continue from Claude
 - Paste a conversation or handoff (with a ready-made handoff prompt), import claude.ai's data export, or a local Claude Code session. A new chat starts from a structured summary with the full transcript as a file, and continues.
 
-## Improve iClaude
-- Change iClaude from a chat: separate git worktree branch, tests + ruff + headless start, an "Update ready" card with diff, Apply with a tagged good version and data backup, automatic rollback if the new version doesn't start, Undo and history. Security code needs a second confirmation; destructive-command guards can't be removed.
+## Improve Isle
+- Change Isle from a chat: separate git worktree branch, tests + ruff + headless start, an "Update ready" card with diff, Apply with a tagged good version and data backup, automatic rollback if the new version doesn't start, Undo and history. Security code needs a second confirmation; destructive-command guards can't be removed.
 
 ## Attachments
 - Paste, drag or attach files and pictures (25 MB, no programs). Text extracted on this Mac (PDFKit, textutil, Vision OCR); big files are read in chunks; chips show size and token cost. Models that can see get the picture (needs mlx-vlm, installed only on click).
 
 ## Storage
-- Everything in `~/Library/Application Support/iClaude` (outside the app folder): chats in SQLite, memory, skills, config.
+- Everything in `~/Library/Application Support/Isle` (outside the app folder): chats in SQLite, memory, skills, config.
 - Automatic backups on start, every 30 minutes and on quit; keeps the newest 20.
 
 ## UI
@@ -73,5 +73,5 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 
 ## Quality
 - Python 3.12, FastAPI, uv, ruff, type hints, pytest; agent loop tested with a scripted fake model.
-- 20-task eval set (`uv run iclaude-eval`) with Markdown/JSON reports for comparing models.
+- 20-task eval set (`uv run isle-eval`) with Markdown/JSON reports for comparing models.
 - Opt-in "Check Claude updates" button that proposes changes and builds approved ones on a git branch.

@@ -1,6 +1,6 @@
 # Third-party notices
 
-iClaude includes the following third-party software in `web/vendor/`. Each is used unmodified, under its own license.
+Isle includes the following third-party software in `web/vendor/`. Each is used unmodified, under its own license.
 
 | Component | Version | License | Source |
 | --- | --- | --- | --- |

@@ -6,13 +6,13 @@ import time
 
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.config import Paths, Settings
-from iclaude.providers import FakeProvider
-from iclaude.providers.base import Completion, Usage
-from iclaude.providers.fake import say
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
-from iclaude.storage import Store
+from isle.config import Paths, Settings
+from isle.providers import FakeProvider
+from isle.providers.base import Completion, Usage
+from isle.providers.fake import say
+from isle.runtime import Runtime
+from isle.server import create_app
+from isle.storage import Store
 
 
 def test_store_sums_by_day_chat_model_and_effort(paths: Paths) -> None:

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from iclaude.permissions import check, is_destructive_command
-from iclaude.tools import BUILTIN_TOOLS, ToolContext
-from iclaude.tools.shell import sandbox_profile
+from isle.permissions import check, is_destructive_command
+from isle.tools import BUILTIN_TOOLS, ToolContext
+from isle.tools.shell import sandbox_profile
 
 T = {t.name: t for t in BUILTIN_TOOLS}
 
@@ -110,7 +110,7 @@ def test_permission_modes(workdir):
 
 
 async def test_denied_permission_is_reported_to_model(harness, workdir):
-    from iclaude.providers.fake import call, say
+    from isle.providers.fake import call, say
 
     h = harness([call("write_file", {"path": "a.txt", "content": "x"}), say("ok")], mode="ask", approve=False)
     await h.run("write")
@@ -120,7 +120,7 @@ async def test_denied_permission_is_reported_to_model(harness, workdir):
 
 
 async def test_readonly_mode_refuses_without_asking(harness, workdir):
-    from iclaude.providers.fake import call, say
+    from isle.providers.fake import call, say
 
     h = harness([call("run_shell", {"command": "touch x"}), say("ok")], mode="readonly")
     await h.run("touch")
@@ -132,10 +132,11 @@ def test_sandbox_profile_limits_writes(workdir):
     assert "(deny file-write*)" in prof and str(workdir.resolve()) in prof
 
 
+@pytest.mark.macos
 @pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS only")
 async def test_sandbox_blocks_writes_outside_folder(workdir, tmp_path):
     c = ToolContext(workdir=workdir, timeout_s=10, sandbox=True)
-    target = Path.home() / "iclaude-sandbox-test.txt"
+    target = Path.home() / "isle-sandbox-test.txt"
     r = await T["run_shell"].run({"command": f"echo x > {target}"}, c)
     assert r.is_error and not target.exists()
     r = await T["run_shell"].run({"command": "echo ok > inside.txt"}, c)

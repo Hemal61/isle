@@ -1,22 +1,39 @@
 # Changelog
 
-All notable changes, newest first. Dates are when the work was committed.
+All notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 2026-12-02
+## 0.1.0 (2026-12-02)
 
-### Added
-- **Auto model mode.** Picks a model per task from installed models that fit, using editable rules. A model pool loads and unloads iClaude's own models (LRU, refcounts, waits for memory, idle unload). Each reply shows which model answered and why.
+The first release of Isle: a private AI agent app that runs entirely on your Mac.
+
+### Highlights
+- **Agent harness:** plan → tools → results loop with live streaming, strict JSON schemas, repair of bad tool calls, step caps, loop detection, subagents and rolling context summaries.
+- **Local models on Apple Silicon (MLX)** behind one provider interface; **Auto** mode picks a model per task and manages a memory-aware pool.
+- **Tools:** files with diffs, search, sandboxed shell, Python and tests, a plan tool, MCP (local and remote with OAuth 2.1 + PKCE, secrets in the Keychain) and a catalog of verified connectors.
+- **Safety:** ask / auto-in-folder / read-only permission modes, destructive actions always ask, per-launch API token, Host/Origin guard.
+- **Native macOS UI:** hidden title bar with inset traffic lights, translucent source-list sidebar, real menu bar, popovers, a Settings window, light/dark, Increase Contrast, Reduce Motion and Reduce Transparency.
+- **Quality:** 200 tests with fake models, ruff, mypy, CI on Linux plus an optional macOS job, and a 20-task agent eval.
+
+### Changed
+- **Renamed iClaude to Isle.** On first launch Isle copies `~/Library/Application Support/iClaude` to `…/Isle`, checks every file, re-points chat folders, and keeps the old folder as `iClaude.migrated-<date>`. Keychain secrets are copied from the `iClaude` service to `Isle` and read back; the old items are kept until you delete them.
+
+## Development history
+
+### 2026-12-02
+
+#### Added
+- **Auto model mode.** Picks a model per task from installed models that fit, using editable rules. A model pool loads and unloads Isle's own models (LRU, refcounts, waits for memory, idle unload). Each reply shows which model answered and why.
 - **Asks before sharing another app's model** (for example Pattern Tutor's), or before loading when other apps make memory tight: Share / Wait / Smaller model / Load anyway / Cancel, with "Remember for this app".
-- **Improve iClaude:** self-updates built on a separate branch and tested before Apply, with automatic rollback and undo.
+- **Improve Isle:** self-updates built on a separate branch and tested before Apply, with automatic rollback and undo.
 - **Attachments:** paste, drag or attach pictures and documents. Text is extracted on the Mac (PDFKit, textutil, Vision OCR), and pictures go to models that can see.
 - **Get Auto models.command:** a one-click download for the Auto-mode models and image understanding.
 
-### Changed
+#### Changed
 - A paused or partial download is never treated as an installed model. It shows "Paused (X of Y GB)" with a Resume button.
 
-## 2026-12-01
+### 2026-12-01
 
-### Added
+#### Added
 - **Model picker:**
   - discovery in the Hugging Face cache, LM Studio, Ollama and running servers
   - a memory fit check before every load
@@ -29,7 +46,7 @@ All notable changes, newest first. Dates are when the work was committed.
 - **Token statistics page.**
 - **Thinking animations** (original artwork); the **Lit i logo** for the app icon and UI.
 - **Connectors:** a catalog of 22 verified MCP servers, and a click-only search of the official MCP Registry.
-- **Skills and rules:** a skills screen, Claude `SKILL.md` import, keyword suggestions, and rules from settings, `CLAUDE.md`, `AGENTS.md` and `.iclaude/rules.md`.
+- **Skills and rules:** a skills screen, Claude `SKILL.md` import, keyword suggestions, and rules from settings, `CLAUDE.md`, `AGENTS.md` and `.isle/rules.md`.
 - **Continue from Claude:** paste, claude.ai data export, or Claude Code sessions.
 - **MCP:**
   - remote servers (Streamable HTTP, HTTP+SSE)
@@ -40,18 +57,18 @@ All notable changes, newest first. Dates are when the work was committed.
   - review before first run
 - **Native window and Dock icon** via pywebview; a one-click setup file.
 
-### Changed
+#### Changed
 - The UI port moved to 8770, so it no longer clashes with Pattern Tutor.
 - The local API needs a per-launch token and checks Host and Origin.
 
-### Fixed
-- Clicking the Dock icon always opens iClaude's own window: it focuses the running one, or replaces an older windowless instance.
+#### Fixed
+- Clicking the Dock icon always opens Isle's own window: it focuses the running one, or replaces an older windowless instance.
 - Eval report file names keep the dots in model names.
 
-## 2026-11-30
+### 2026-11-30
 
-### Added
-- **iClaude 0.1:**
+#### Added
+- **Isle 0.1:**
   - agent loop with tool-call repair, loop detection and step caps
   - built-in file, shell, Python, test, plan, memory, skill and subagent tools
   - permission modes, with a sandbox for shell commands

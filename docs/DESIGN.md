@@ -1,6 +1,6 @@
 # Design system
 
-iClaude aims to feel like a native Mac app built by an Apple-platform developer. It follows Apple's [Human Interface Guidelines for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos), while drawing its own brand and icons.
+Isle aims to feel like a native Mac app built by an Apple-platform developer. It follows Apple's [Human Interface Guidelines for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos), while drawing its own brand and icons.
 
 > Status: the native macOS redesign has landed. [Before](#before) shows the first UI; [After](#after) shows the native one.
 
@@ -92,4 +92,4 @@ What changed:
 | Icons | Emoji and text | Original SF-Symbols-style SVG sprite (true SF Symbols only via NSImage in native menus) |
 | Accessibility | Partial | Every icon-only control has a VoiceOver name (checked by `tests/test_ui_smoke.py`), full keyboard use, Reduce Motion |
 
-Where it lives: `web/native.css` (tokens and components), `web/index.html` (structure and icon sprite), `web/app.js` (Settings tabs, popovers, shortcuts, `iclaudeCommand`), `src/iclaude/native_mac.py` (window chrome and menu bar).
+Where it lives: `web/native.css` (tokens and components), `web/index.html` (structure and icon sprite), `web/app.js` (Settings tabs, popovers, shortcuts, `isleCommand`), `src/isle/native_mac.py` (window chrome and menu bar).

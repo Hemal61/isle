@@ -1,16 +1,16 @@
 # Privacy
 
-iClaude is built to keep your work on your Mac.
+Isle is built to keep your work on your Mac.
 
 ## Stays on your Mac, always
 
-- Your messages, iClaude's replies, and every tool call and result
+- Your messages, Isle's replies, and every tool call and result
 - Chats, memory, rules, skills, attachments and their extracted text
 - Token statistics and routing decisions
 - Settings, and secrets (in the macOS Keychain)
 - The models themselves, and everything they compute
 
-iClaude has no telemetry, analytics or crash reporting, and no account.
+Isle has no telemetry, analytics or crash reporting, and no account.
 
 ## Goes online only when you ask
 
@@ -28,10 +28,10 @@ Remote servers must use HTTPS. Sign-in tokens are stored in the Keychain and sen
 
 ## What other apps can see
 
-iClaude's local server only answers this Mac, and only with a key made fresh at each launch. Websites can't reach it.
+Isle's local server only answers this Mac, and only with a key made fresh at each launch. Websites can't reach it.
 
-To spot models shared with other apps, iClaude reads process and connection lists (`ps`, `lsof`). It doesn't read those apps' data.
+To spot models shared with other apps, Isle reads process and connection lists (`ps`, `lsof`). It doesn't read those apps' data.
 
 ## Deleting your data
 
-Quit iClaude, then delete `~/Library/Application Support/iClaude`. Remove Keychain items named "iClaude" in Keychain Access. Models live in `~/.cache/huggingface/hub`.
+Quit Isle, then delete `~/Library/Application Support/Isle`. Remove Keychain items named "Isle" in Keychain Access. Models live in `~/.cache/huggingface/hub`.

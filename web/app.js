@@ -1,4 +1,4 @@
-/* iClaude web UI. Plain JavaScript, no build step, no network beyond this Mac. */
+/* Isle web UI. Plain JavaScript, no build step, no network beyond this Mac. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -12,11 +12,22 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid !== null && kid !== undefined) n.append(kid.nodeType ? kid : String(kid));
   return n;
 };
-/* In iClaude's own window (?native=1) the page lays out around the Mac traffic lights. */
+/* The app used to be called iClaude: carry its saved view settings (theme, sidebar sections) over once. */
 (() => {
   try {
-    if (new URLSearchParams(location.search).get("native") === "1") sessionStorage.setItem("iclaude-native", "1");
-    if (sessionStorage.getItem("iclaude-native") === "1") document.documentElement.classList.add("native");
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith("iclaude-")) continue;
+      const nk = "isle-" + k.slice(8);
+      if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+      localStorage.removeItem(k);
+    }
+  } catch {}
+})();
+/* In Isle's own window (?native=1) the page lays out around the Mac traffic lights. */
+(() => {
+  try {
+    if (new URLSearchParams(location.search).get("native") === "1") sessionStorage.setItem("isle-native", "1");
+    if (sessionStorage.getItem("isle-native") === "1") document.documentElement.classList.add("native");
   } catch {}
 })();
 
@@ -25,13 +36,13 @@ const el = (tag, attrs = {}, ...kids) => {
 const TOKEN = (() => {
   const m = location.hash.match(/^#t=([A-Za-z0-9_-]+)/);
   if (m) {
-    try { sessionStorage.setItem("iclaude-token", m[1]); } catch {}
+    try { sessionStorage.setItem("isle-token", m[1]); } catch {}
     history.replaceState(null, "", location.pathname);
     return m[1];
   }
-  try { return sessionStorage.getItem("iclaude-token") || ""; } catch { return ""; }
+  try { return sessionStorage.getItem("isle-token") || ""; } catch { return ""; }
 })();
-const authHeaders = (extra = {}) => ({ "X-iClaude-Token": TOKEN, ...extra });
+const authHeaders = (extra = {}) => ({ "X-Isle-Token": TOKEN, ...extra });
 const api = async (path, opts = {}) => {
   const r = await fetch(path, {
     headers: authHeaders(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
@@ -521,12 +532,12 @@ function showChatMeta() {
   if (!c) setRing(0, 1);
 }
 
-/* ---------------------------------------------------------------- improve iClaude */
+/* ---------------------------------------------------------------- improve Isle */
 function openImprove() {
   const ta = el("textarea", { class: "short", placeholder: "e.g. Show the token count next to the context ring" });
   const msg = el("div", { class: "small muted" });
-  modal("Improve iClaude",
-    el("div", { class: "small muted" }, "Describe a change to iClaude itself. It's built on a separate branch (the app you're using isn't touched), then tested. You see the result and decide whether to apply it. Your chats, memory, settings and Keychain are never part of an update."),
+  modal("Improve Isle",
+    el("div", { class: "small muted" }, "Describe a change to Isle itself. It's built on a separate branch (the app you're using isn't touched), then tested. You see the result and decide whether to apply it. Your chats, memory, settings and Keychain are never part of an update."),
     ta, msg,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
       try {
@@ -541,7 +552,7 @@ function showSelfBar() {
   bar.classList.toggle("hidden", !on);
   if (!on) return;
   bar.innerHTML = "";
-  bar.append(el("span", { class: "small" }, "✨ This chat changes iClaude on its own branch."),
+  bar.append(el("span", { class: "small" }, "✨ This chat changes Isle on its own branch."),
     el("button", { class: "primary", onclick: checkUpdate }, "Check & prepare update"),
     el("button", { onclick: async () => { if (confirm("Throw this change away?")) { await api(`/api/chats/${S.chat.id}/self/discard`, { method: "POST" }); S.chat.self_slug = ""; showSelfBar(); } } }, "Discard"));
 }
@@ -557,18 +568,18 @@ async function checkUpdate() {
     let confirm_security = false, approve_dependencies = false;
     if (c.touches_security.length) {
       if (!confirm("This update changes security code:\n" + c.touches_security.join("\n") + "\n\nApply it?")) return;
-      if (!confirm("Second confirmation: apply a change to iClaude's security code?")) return;
+      if (!confirm("Second confirmation: apply a change to Isle's security code?")) return;
       confirm_security = true;
     }
     if (c.new_dependencies.length) {
-      if (!confirm("This update adds new packages, installed into iClaude's own folder only:\n" + c.new_dependencies.join(", ") + "\n\nAllow them?")) return;
+      if (!confirm("This update adds new packages, installed into Isle's own folder only:\n" + c.new_dependencies.join(", ") + "\n\nAllow them?")) return;
       approve_dependencies = true;
     }
     try {
       await api(`/api/chats/${cid}/self/apply`, { method: "POST", body: { confirm_security, approve_dependencies } });
       S.chat.self_slug = ""; showSelfBar();
-      modal("Update applied", el("div", {}, "The previous version was tagged and your data was backed up. Restart to finish: iClaude checks that the new version starts, and goes back automatically if it doesn't."),
-        el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => { await api("/api/self/restart", { method: "POST" }); document.body.innerHTML = '<p class="pad">Restarting iClaude…</p>'; } }, "Restart to finish")));
+      modal("Update applied", el("div", {}, "The previous version was tagged and your data was backed up. Restart to finish: Isle checks that the new version starts, and goes back automatically if it doesn't."),
+        el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => { await api("/api/self/restart", { method: "POST" }); document.body.innerHTML = '<p class="pad">Restarting Isle…</p>'; } }, "Restart to finish")));
     } catch (e) { alert(e.message); }
   } }, "Apply");
   modal("Update ready",
@@ -584,10 +595,10 @@ async function checkUpdate() {
 async function selfHistorySection() {
   const h = (await api("/api/self/history")).history;
   const msg = el("div", { class: "small muted" });
-  return [el("h3", {}, "iClaude updates"),
+  return [el("h3", {}, "Isle updates"),
     h.length ? el("div", { class: "small" }, h.slice(0, 10).map((x) => `• ${x.applied} — ${x.summary.split("\n")[0] || x.slug} (${x.status})`).join("\n")) : el("div", { class: "small muted" }, "No self-updates yet."),
     el("div", { class: "row" }, el("button", { disabled: !h.some((x) => x.status === "applied") || undefined, onclick: async () => {
-      if (!confirm("Undo the last update and go back to the previous version? iClaude will restart.")) return;
+      if (!confirm("Undo the last update and go back to the previous version? Isle will restart.")) return;
       try { await api("/api/self/undo", { method: "POST" }); await api("/api/self/restart", { method: "POST" }); document.body.innerHTML = '<p class="pad">Going back to the previous version and restarting…</p>'; }
       catch (e) { msg.textContent = e.message; }
     } }, "Undo last update")), msg];
@@ -652,7 +663,7 @@ async function openBridge() {
     fileIn, exportList);
   const ccList = el("div", { class: "mcp-list" });
   const cc = el("div", { class: "mcp-list" },
-    el("div", { class: "small" }, "Claude Code keeps each session on this Mac (in ~/.claude/projects). iClaude only reads them when you click."),
+    el("div", { class: "small" }, "Claude Code keeps each session on this Mac (in ~/.claude/projects). Isle only reads them when you click."),
     el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
       say("Looking for Claude Code sessions…");
       try { const r = await api("/api/bridge/claude-code/scan", { method: "POST" }); ccList.replaceChildren(picker(r.conversations, true)); say(`${r.conversations.length} sessions found.`); }
@@ -667,7 +678,7 @@ async function openBridge() {
     } }, label));
   exp.classList.add("hidden"); cc.classList.add("hidden");
   modal("Continue from Claude",
-    el("div", { class: "small muted" }, "Out of Claude usage? Bring the work here. iClaude makes a new chat with a summary of where things stand, keeps the full transcript as a file, and carries on. Nothing is read from the web and no passwords or cookies are used."),
+    el("div", { class: "small muted" }, "Out of Claude usage? Bring the work here. Isle makes a new chat with a summary of where things stand, keeps the full transcript as a file, and carries on. Nothing is read from the web and no passwords or cookies are used."),
     tabs, msg, paste, exp, cc);
 }
 
@@ -711,13 +722,13 @@ async function openSkills() {
   async function edit(name) {
     const r = await api(`/api/skills/${encodeURIComponent(name)}`);
     const ta = el("textarea", { spellcheck: "false" }); ta.value = r.text;
-    const m = el("div", { class: "small muted" }, "The header's description is what iClaude sees when deciding whether to load the skill. Editing a bundled skill saves your own copy.");
+    const m = el("div", { class: "small muted" }, "The header's description is what Isle sees when deciding whether to load the skill. Editing a bundled skill saves your own copy.");
     modal(`Skill: ${name}`, m, ta, el("div", { class: "row" },
       el("button", { class: "primary", onclick: async () => { try { await api(`/api/skills/${encodeURIComponent(name)}`, { method: "PUT", body: { text: ta.value } }); openSkills(); } catch (e) { m.textContent = e.message; } } }, "Save"),
       el("button", { onclick: openSkills }, "Back")));
   }
   const nName = el("input", { type: "text", placeholder: "e.g. python-tests" });
-  const nDesc = el("input", { type: "text", placeholder: "Use when… (one line: when should iClaude load this?)" });
+  const nDesc = el("input", { type: "text", placeholder: "Use when… (one line: when should Isle load this?)" });
   const nBody = el("textarea", { class: "short", spellcheck: "false", placeholder: "Step-by-step instructions" });
   const importBox = el("div", { class: "mcp-list" });
   const importBtn = el("button", { onclick: async () => {
@@ -738,7 +749,7 @@ async function openSkills() {
   } }, "Import from ~/.claude/skills");
   modal("Skills & rules",
     el("h3", {}, "Rules"),
-    el("div", { class: "small muted" }, "Always in iClaude's instructions. iClaude also reads CLAUDE.md, AGENTS.md and .iclaude/rules.md from each chat's working folder automatically."),
+    el("div", { class: "small muted" }, "Always in Isle's instructions. Isle also reads CLAUDE.md, AGENTS.md and .isle/rules.md from each chat's working folder automatically."),
     el("label", { class: "small" }, "Global rules"), g,
     pr ? el("label", { class: "small" }, "This project's rules") : null, pr,
     el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
@@ -748,7 +759,7 @@ async function openSkills() {
     } }, "Save rules")),
     msg,
     el("h3", {}, "Skills"),
-    el("div", { class: "small muted" }, "Instructions iClaude loads when a task fits, like Claude's skills. It sees each enabled skill's name and description, and suggests the best match for each request."),
+    el("div", { class: "small muted" }, "Instructions Isle loads when a task fits, like Claude's skills. It sees each enabled skill's name and description, and suggests the best match for each request."),
     list,
     el("h3", {}, "New skill"),
     el("div", { class: "form-grid" }, el("label", {}, "Name"), nName, el("label", {}, "When to use"), nDesc, el("label", {}, "Instructions"), nBody),
@@ -772,7 +783,7 @@ async function openConnectors() {
   const signLabel = (c) => c.sign_in === "none" ? null : el("span", { class: "badge" }, "🔑 " + c.sign_in);
   const kindBadge = (c) => c.kind === "remote" ? el("span", { class: "badge net" }, "🌐 internet") : c.internet ? el("span", { class: "badge net", title: "Runs on this Mac but reaches the web" }, "local · uses web") : el("span", { class: "badge local" }, "local");
   async function add(c, fromRegistry) {
-    if (c.id === "robinhood-trading" && !confirm("Robinhood Trading can place real trades. iClaude will add it switched off, and you should keep every order tool on 'Always ask'. Continue?")) return;
+    if (c.id === "robinhood-trading" && !confirm("Robinhood Trading can place real trades. Isle will add it switched off, and you should keep every order tool on 'Always ask'. Continue?")) return;
     const inputs = {};
     for (const i of c.inputs || []) {
       const v = prompt(`${c.name}: ${i.label}`, i.default || "");
@@ -842,7 +853,7 @@ async function openConnectors() {
       catalogPane.classList.toggle("hidden", k !== "catalog"); browsePane.classList.toggle("hidden", k !== "browse");
     } }, label));
   modal("Connectors",
-    el("div", { class: "small muted" }, "Give iClaude more tools. Every catalog entry was checked against an official source (linked). New connectors are added switched off: you review them in MCP servers, then sign in if needed."),
+    el("div", { class: "small muted" }, "Give Isle more tools. Every catalog entry was checked against an official source (linked). New connectors are added switched off: you review them in MCP servers, then sign in if needed."),
     tabs, msg, catalogPane, browsePane);
   await load();
 }
@@ -968,7 +979,7 @@ function modelChoice(ev) {
   modal(ev.kind === "foreign_model" ? `${ev.app} is using this model` : "Memory is tight",
     el("div", { class: "sec-warn info" }, ev.kind === "foreign_model" ? "🤝 Shared model" : "🧠 Other apps are holding memory"),
     el("p", {}, ev.text),
-    el("div", { class: "small muted" }, `Model: ${shortModel(ev.model)} · ${ev.app} holds about ${ev.held_gb} GB. iClaude never stops or closes another app.`),
+    el("div", { class: "small muted" }, `Model: ${shortModel(ev.model)} · ${ev.app} holds about ${ev.held_gb} GB. Isle never stops or closes another app.`),
     el("div", { class: "choice-list" }, ev.options.map((o) => el("button", { class: o.id === "cancel" ? "" : o.id === ev.options[0].id ? "primary" : "", onclick: () => answer(o.id) }, o.label))),
     el("label", { class: "small", for: "remember-app" }, remember, ` Remember for ${ev.app} (change it in Settings)`));
   const dlg = $("#modal");
@@ -981,9 +992,9 @@ async function sharingSection() {
   const entries = Object.entries(r.remembered);
   const box = el("div", { class: "small" }, entries.length ? entries.map(([app, c]) => `• ${app}: ${{ share: "share its model", wait: "wait", smaller: "use a smaller model", cancel: "cancel" }[c] || c}`).join("\n") : "No remembered choices.");
   return [el("h3", {}, "Models shared with other apps"),
-    el("div", { class: "small muted" }, "What iClaude does without asking when another app (like Pattern Tutor) has a model loaded."),
+    el("div", { class: "small muted" }, "What Isle does without asking when another app (like Pattern Tutor) has a model loaded."),
     box,
-    entries.length ? el("button", { onclick: async () => { await api("/api/sharing/reset", { method: "POST" }); box.textContent = "No remembered choices. iClaude will ask again."; } }, "Ask me again") : null];
+    entries.length ? el("button", { onclick: async () => { await api("/api/sharing/reset", { method: "POST" }); box.textContent = "No remembered choices. Isle will ask again."; } }, "Ask me again") : null];
 }
 
 /* ---------------------------------------------------------------- effort */
@@ -1084,7 +1095,7 @@ async function openModels() {
     body.append(el("div", { class: "card model-row auto-card" },
       el("div", { class: "meta" },
         el("div", { class: "mcp-top" }, el("b", {}, "✦ Auto"), el("span", { class: "badge local" }, "recommended"), chatAuto ? el("span", { class: "badge local" }, "in use") : null),
-        el("div", { class: "small muted" }, "iClaude picks a model for each task: the strongest for hard or High-effort work, a fast agentic one for tool-heavy coding, one that can see for pictures, a fast one for short questions and subagents. It loads models when needed and unloads idle ones (after " + (S.idleMinutes || 10) + " min) to make room. It only uses models that are installed and fit.")),
+        el("div", { class: "small muted" }, "Isle picks a model for each task: the strongest for hard or High-effort work, a fast agentic one for tool-heavy coding, one that can see for pictures, a fast one for short questions and subagents. It loads models when needed and unloads idle ones (after " + (S.idleMinutes || 10) + " min) to make room. It only uses models that are installed and fit.")),
       el("div", { class: "acts" },
         el("button", { class: "primary", onclick: async () => { if (!S.chat) await newChat(); S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { model: "auto" } }); msg.textContent = "This chat now uses Auto."; showChatMeta(); } }, "Use Auto in this chat"),
         el("button", { onclick: async () => { await api("/api/models/default", { method: "POST", body: { model: "auto", context: +ctxSel.value } }); S.autoDefault = true; msg.textContent = "Auto is now the default for new chats."; showChatMeta(); } }, "Make Auto the default"))));
@@ -1092,14 +1103,14 @@ async function openModels() {
       const pool = await api("/api/pool");
       S.idleMinutes = pool.idle_unload_minutes;
       body.append(el("h3", {}, "Models in memory"));
-      if (!pool.loaded.length) body.append(el("div", { class: "muted small" }, "None loaded by iClaude right now."));
+      if (!pool.loaded.length) body.append(el("div", { class: "muted small" }, "None loaded by Isle right now."));
       for (const m of pool.loaded) {
         body.append(el("div", { class: "card model-row" },
           el("div", { class: "meta" },
             el("div", { class: "mcp-top" }, el("b", {}, shortModel(m.model)),
               el("span", { class: "badge" + (m.busy ? " net" : " local") }, m.busy ? "busy" : m.state === "loading" ? "loading" : `idle ${Math.round(m.idle_s / 60)} min`),
-              m.shared ? el("span", { class: "badge", title: "Served by another app (like Pattern Tutor). iClaude never stops it." }, "shared") : null,
-              m.shared_with && m.shared_with.length ? el("span", { class: "badge net", title: "Another app is connected to this model, so iClaude won't unload it on its own." }, "also used by " + m.shared_with.join(", ")) : null,
+              m.shared ? el("span", { class: "badge", title: "Served by another app (like Pattern Tutor). Isle never stops it." }, "shared") : null,
+              m.shared_with && m.shared_with.length ? el("span", { class: "badge net", title: "Another app is connected to this model, so Isle won't unload it on its own." }, "also used by " + m.shared_with.join(", ")) : null,
               m.rss_gb ? el("span", { class: "badge" }, `${m.rss_gb} GB`) : null,
               el("span", { class: "small muted" }, `port ${m.port}`))),
           el("div", { class: "acts" }, m.shared || (m.shared_with && m.shared_with.length) ? null : el("button", { disabled: m.busy || undefined, title: m.busy ? "It's answering right now" : "", onclick: async () => {
@@ -1117,7 +1128,7 @@ async function openModels() {
   ctxSel.value = String(chatCtx && CONTEXTS.includes(chatCtx) ? chatCtx : 32768);
   ctxSel.onchange = refresh;
   modal("Model",
-    el("div", { class: "small muted" }, "Pick the model for this chat. iClaude checks it fits in memory before loading, and never touches another app's model."),
+    el("div", { class: "small muted" }, "Pick the model for this chat. Isle checks it fits in memory before loading, and never touches another app's model."),
     el("div", { class: "row" }, el("label", { class: "small" }, "Context size "), ctxSel),
     msg, body);
   asPopover($("#model-chip"));
@@ -1264,21 +1275,21 @@ async function openSettings(tab = "general") {
       const mem = await api("/api/memory");
       const projectId = S.chat && S.chat.project_id;
       const pmem = projectId ? await api(`/api/memory?project_id=${projectId}`) : null;
-      const g = el("textarea", { class: "short", spellcheck: "false", placeholder: "Facts iClaude should always know about you." }); g.value = mem.text;
+      const g = el("textarea", { class: "short", spellcheck: "false", placeholder: "Facts Isle should always know about you." }); g.value = mem.text;
       const p = pmem ? el("textarea", { class: "short", spellcheck: "false" }) : null; if (p) p.value = pmem.text;
       return [
         el("div", { class: "form-row" },
           el("label", {}, "Appearance:"), segmented([["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]], currentTheme(), setTheme, "Appearance"),
           el("label", {}, "Default effort:"), segmented([["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]], settings.default_effort || "medium", (v) => { S.defaultEffort = v; save({ default_effort: v }); showEffort(); }, "Default effort"),
           el("label", {}, "Data folder:"), el("span", { class: "small mcp-target" }, status.data_dir)),
-        el("h3", {}, "Memory"), el("div", { class: "small muted" }, "Facts iClaude always knows. It can add to them with the remember tool."),
+        el("h3", {}, "Memory"), el("div", { class: "small muted" }, "Facts Isle always knows. It can add to them with the remember tool."),
         g, p ? el("div", { class: "small muted" }, "This project only:") : null, p,
         el("div", { class: "row" }, el("button", { onclick: async () => {
           await api("/api/memory", { method: "PUT", body: { text: g.value } });
           if (p) await api(`/api/memory?project_id=${projectId}`, { method: "PUT", body: { text: p.value } });
           say("Memory saved.");
         } }, "Save Memory"), el("span", { class: "spacer", style: "flex:1" }),
-          el("button", { class: "danger", onclick: () => { if (confirm("Quit iClaude? Models iClaude started are stopped; other apps are left alone.")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">iClaude has quit.</p>'; }); } }, "Quit iClaude")),
+          el("button", { class: "danger", onclick: () => { if (confirm("Quit Isle? Models Isle started are stopped; other apps are left alone.")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">Isle has quit.</p>'; }); } }, "Quit Isle")),
       ];
     },
     async models() {
@@ -1368,7 +1379,7 @@ async function openUpdates() {
       list.append(el("div", { class: "card" },
         el("h3", {}, it.title), el("span", { class: "badge" }, `effort: ${it.effort}`),
         el("p", { class: "small" }, el("b", {}, "Claude added: "), it.claude_feature),
-        el("p", { class: "small" }, el("b", {}, "For iClaude: "), it.iclaude_version),
+        el("p", { class: "small" }, el("b", {}, "For Isle: "), it.isle_version),
         it.files.length ? el("p", { class: "small muted" }, "Files: " + it.files.join(", ")) : null,
         el("div", { class: "row" },
           el("button", { class: "primary", onclick: async () => {
@@ -1404,7 +1415,7 @@ async function openMCP() {
     toggle.onchange = () => {
       if (toggle.checked && !s.approved) {
         const what = s.remote ? `connect to this address on the internet:\n\n${s.target}` : `run this program on your Mac:\n\n${s.target}`;
-        if (!confirm(`Turn on ${s.name}? iClaude will ${what}\n\nOnly turn it on if you trust where it came from.`)) { toggle.checked = false; return; }
+        if (!confirm(`Turn on ${s.name}? Isle will ${what}\n\nOnly turn it on if you trust where it came from.`)) { toggle.checked = false; return; }
       }
       act(() => api(`/api/mcp/servers/${encodeURIComponent(s.name)}/enabled`, { method: "POST", body: { enabled: toggle.checked } }));
     };
@@ -1601,7 +1612,7 @@ async function openMCP() {
   }
 
   modal("MCP servers",
-    el("div", { class: "small muted" }, "MCP servers give iClaude more tools. Local ones run on this Mac; remote ones (🌐) use the internet. Every new server starts off until you review it. Secrets are kept in your Keychain."),
+    el("div", { class: "small muted" }, "MCP servers give Isle more tools. Local ones run on this Mac; remote ones (🌐) use the internet. Every new server starts off until you review it. Secrets are kept in your Keychain."),
     list, msg,
     el("div", { class: "mcp-add" }, el("h3", {}, "Add a server"), tabs, pane));
   show("paste");
@@ -1611,7 +1622,7 @@ async function openMCP() {
 function setTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else { delete document.documentElement.dataset.theme; t = "auto"; }  // follow macOS
-  try { localStorage.setItem("iclaude-theme", t); } catch {}
+  try { localStorage.setItem("isle-theme", t); } catch {}
 }
 function currentTheme() { return document.documentElement.dataset.theme || "auto"; }
 
@@ -1636,7 +1647,7 @@ function renderAttachments() {
     const inl = a.inline ? a.tokens : 0;
     total += inl;
     const over = (used + total) / win > 0.6;
-    const tip = [`${a.kind}, ${fmtSize(a.size)}`, a.inline ? `about ${a.tokens.toLocaleString()} tokens in the message` : a.tokens ? `long: iClaude will read it in parts (about ${a.tokens.toLocaleString()} tokens in total)` : "", a.note || "", a.kind === "image" && !a.sees_images ? "This model can't see images; using extracted text." : ""].filter(Boolean).join("\n");
+    const tip = [`${a.kind}, ${fmtSize(a.size)}`, a.inline ? `about ${a.tokens.toLocaleString()} tokens in the message` : a.tokens ? `long: Isle will read it in parts (about ${a.tokens.toLocaleString()} tokens in total)` : "", a.note || "", a.kind === "image" && !a.sees_images ? "This model can't see images; using extracted text." : ""].filter(Boolean).join("\n");
     box.append(el("span", { class: "attach" + (over ? " warn" : ""), title: tip },
       a.kind === "image" ? el("img", { class: "thumb", src: rawUrl(a.path), alt: "" }) : el("span", {}, KIND_ICON[a.kind] || "📎"),
       el("span", { class: "aname" }, a.name),
@@ -1649,7 +1660,7 @@ function renderAttachments() {
     const hint = el("span", { class: "small muted attach-hint" }, "This model can't see images; it gets the text found in them. ");
     api("/api/vision").then((v) => {
       if (!v.installed) hint.append(el("button", { class: "linkish", onclick: async (e) => {
-        if (!confirm("Download mlx-vlm (about 10–20 MB) into iClaude's own folder so models that can see pictures can be used? It doesn't change any other app.")) return;
+        if (!confirm("Download mlx-vlm (about 10–20 MB) into Isle's own folder so models that can see pictures can be used? It doesn't change any other app.")) return;
         e.target.disabled = true; e.target.textContent = "Installing…";
         try { await api("/api/vision/enable", { method: "POST" }); e.target.textContent = "Installed. Pick a vision model (e.g. Gemma 4) in the model picker."; }
         catch (err) { e.target.textContent = err.message; }
@@ -1754,7 +1765,7 @@ function bind() {
       (k === "s" && e.ctrlKey) || k === "\\" ? "toggle-sidebar" : k === "i" && e.altKey ? "toggle-artifacts" :
       (e.key === "[" || e.key === "{") && e.shiftKey ? "prev-chat" : (e.key === "]" || e.key === "}") && e.shiftKey ? "next-chat" :
       k === "m" && e.shiftKey ? "models" : k === "t" && e.shiftKey ? "stats" : null;
-    if (cmd) { e.preventDefault(); iclaudeCommand(cmd); }
+    if (cmd) { e.preventDefault(); isleCommand(cmd); }
   });
   // effort: segmented control with arrow keys
   const seg = $("#effort-seg");
@@ -1767,7 +1778,7 @@ function bind() {
   });
   // collapsible sidebar sections (remembered)
   for (const sec of document.querySelectorAll(".side-section")) {
-    const key = "iclaude-collapsed-" + sec.dataset.section, head = $(".side-head", sec);
+    const key = "isle-collapsed-" + sec.dataset.section, head = $(".side-head", sec);
     const set = (c) => { sec.classList.toggle("collapsed", c); head.setAttribute("aria-expanded", String(!c)); try { localStorage.setItem(key, c ? "1" : ""); } catch {} };
     try { if (localStorage.getItem(key) === "1") set(true); } catch {}
     head.addEventListener("click", () => set(!sec.classList.contains("collapsed")));
@@ -1775,7 +1786,7 @@ function bind() {
 }
 
 /* One entry point for menu-bar commands (native app) and keyboard shortcuts (anywhere). */
-function iclaudeCommand(cmd) {
+function isleCommand(cmd) {
   const chats = S.chats.map((c) => c.id), at = S.chat ? chats.indexOf(S.chat.id) : -1;
   const actions = {
     "new-chat": () => newChat(),
@@ -1797,13 +1808,13 @@ function iclaudeCommand(cmd) {
   };
   (actions[cmd] || (() => {}))();
 }
-window.iclaudeCommand = iclaudeCommand;
+window.isleCommand = isleCommand;
 
 (async function init() {
-  try { setTheme(localStorage.getItem("iclaude-theme") || "auto"); } catch {}
+  try { setTheme(localStorage.getItem("isle-theme") || "auto"); } catch {}
   try { await api("/api/session", { method: "POST" }); } // sets a same-site cookie for previews
   catch {
-    document.body.innerHTML = '<p class="pad">This page needs to be opened from the iClaude app icon. (It protects iClaude from other web pages.)</p>';
+    document.body.innerHTML = '<p class="pad">This page needs to be opened from the Isle app icon. (It protects Isle from other web pages.)</p>';
     return;
   }
   bind();

@@ -1,4 +1,4 @@
-/* iClaude — high-contrast dark theme (light theme via data-theme="light") */
+/* Isle — high-contrast dark theme (light theme via data-theme="light") */
 :root, [data-theme="dark"] {
   --bg: #0b0d10;
   --panel: #12151a;
@@ -456,7 +456,7 @@ pre.handoff { white-space: pre-wrap; font-size: 12px; background: var(--code-bg)
   border-radius: 8px; padding: 8px 10px; margin: 0; }
 details.import-card > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); }
 
-/* improve iClaude */
+/* improve Isle */
 #self-bar, #notice { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px;
   display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #self-bar.hidden, #notice.hidden { display: none; }

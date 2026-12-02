@@ -1,4 +1,4 @@
-"""Clicking the app when iClaude is already running: focus our window, never touch others."""
+"""Clicking the app when Isle is already running: focus our window, never touch others."""
 
 from __future__ import annotations
 
@@ -7,19 +7,19 @@ from pathlib import Path
 
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.app import is_our_iclaude
-from iclaude.config import Paths, Settings
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
+from isle.app import is_our_isle
+from isle.config import Paths, Settings
+from isle.runtime import Runtime
+from isle.server import create_app
 
 
-def test_only_this_projects_iclaude_counts_as_ours() -> None:
-    ours = str(Path(sys.prefix) / "bin" / "iclaude")
-    assert is_our_iclaude(f"{sys.executable} {ours}")
-    assert is_our_iclaude(f"{sys.executable} {ours} --no-window")
-    assert not is_our_iclaude("/usr/bin/python3 tutor.py launch")
-    assert not is_our_iclaude("/other/project/.venv/bin/python /other/project/.venv/bin/iclaude")
-    assert not is_our_iclaude("")
+def test_only_this_projects_isle_counts_as_ours() -> None:
+    ours = str(Path(sys.prefix) / "bin" / "isle")
+    assert is_our_isle(f"{sys.executable} {ours}")
+    assert is_our_isle(f"{sys.executable} {ours} --no-window")
+    assert not is_our_isle("/usr/bin/python3 tutor.py launch")
+    assert not is_our_isle("/other/project/.venv/bin/python /other/project/.venv/bin/isle")
+    assert not is_our_isle("")
 
 
 def test_focus_endpoint(paths: Paths) -> None:

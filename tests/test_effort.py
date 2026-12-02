@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from iclaude.agent import Agent, Conversation
-from iclaude.agent.effort import BUDGET_PROMPT, EFFORTS, VERIFY_PROMPT, get_effort
-from iclaude.config import AgentConfig
-from iclaude.providers import FakeProvider
-from iclaude.providers.base import Completion
-from iclaude.providers.fake import call, say
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent import Agent, Conversation
+from isle.agent.effort import BUDGET_PROMPT, EFFORTS, VERIFY_PROMPT, get_effort
+from isle.config import AgentConfig
+from isle.providers import FakeProvider
+from isle.providers.base import Completion
+from isle.providers.fake import call, say
+from isle.tools import BUILTIN_TOOLS
 
 
 def agent(script, effort, **cfg):

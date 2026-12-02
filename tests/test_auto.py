@@ -8,13 +8,13 @@ from typing import Any
 
 import pytest
 
-from iclaude.config import ModelConfig, Paths, Settings
-from iclaude.hardware import GB, MemorySnapshot
-from iclaude.models import Fit, LocalModel
-from iclaude.pool import ModelPool, PoolError
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import say
-from iclaude.router import Candidate, Task, route, traits_for
+from isle.config import ModelConfig, Paths, Settings
+from isle.hardware import GB, MemorySnapshot
+from isle.models import Fit, LocalModel
+from isle.pool import ModelPool, PoolError
+from isle.providers import FakeProvider
+from isle.providers.fake import say
+from isle.router import Candidate, Task, route, traits_for
 
 Q38 = "mlx-community/Qwen3.8-27B-4bit"
 A3B = "mlx-community/Qwen3.6-35B-A3B-4bit"
@@ -202,7 +202,7 @@ async def test_idle_models_unload_after_the_limit_and_shared_ones_never(world: W
     assert "PT" in pool.slots and world.made["PT"].status == "ready"
     assert await pool.unload("PT") is False  # can't unload another app's model
     await pool.unload_idle_all()
-    await pool.stop_all()  # shutting down iClaude leaves the shared server running
+    await pool.stop_all()  # shutting down Isle leaves the shared server running
     assert world.made["PT"].status == "ready"
 
 
@@ -217,8 +217,8 @@ async def test_a_loaded_model_is_reused_not_reloaded(world: World) -> None:
 async def test_pictures_mid_conversation_switch_to_a_vision_model_with_context(
     paths: Paths, monkeypatch
 ) -> None:
-    from iclaude import runtime as rtmod
-    from iclaude.runtime import Runtime
+    from isle import runtime as rtmod
+    from isle.runtime import Runtime
 
     monkeypatch.setattr(rtmod, "vision_available", lambda: True)
     settings = Settings()
@@ -258,7 +258,7 @@ async def test_pictures_mid_conversation_switch_to_a_vision_model_with_context(
 
 
 async def test_manual_choice_overrides_auto(paths: Paths) -> None:
-    from iclaude.runtime import Runtime
+    from isle.runtime import Runtime
 
     rt = Runtime(paths, Settings(), manage_model=False)
     chat = rt.store.create_chat("t")

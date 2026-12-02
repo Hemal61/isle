@@ -1,5 +1,5 @@
 """Other apps sharing models: detection, the pop-up choices, remembered answers, and never
-touching a process iClaude didn't start."""
+touching a process Isle didn't start."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ from typing import Any
 
 import pytest
 
-from iclaude.config import ModelConfig, Paths, Settings
-from iclaude.hardware import GB, MemorySnapshot, ModelProcess
-from iclaude.models import KVParams, LocalModel
-from iclaude.pool import ModelPool, Slot
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import say
-from iclaude.router import Route
-from iclaude.runtime import Runtime
-from iclaude.sharing import app_name, port_clients
+from isle.config import ModelConfig, Paths, Settings
+from isle.hardware import GB, MemorySnapshot, ModelProcess
+from isle.models import KVParams, LocalModel
+from isle.pool import ModelPool, Slot
+from isle.providers import FakeProvider
+from isle.providers.fake import say
+from isle.router import Route
+from isle.runtime import Runtime
+from isle.sharing import app_name, port_clients
 
 Q38 = "mlx-community/Qwen3.8-27B-4bit"
 A3B = "mlx-community/Qwen3.6-35B-A3B-4bit"
@@ -43,14 +43,14 @@ def test_app_name_walks_up_to_a_known_app() -> None:
 def test_port_clients_finds_other_processes_connected_to_our_server() -> None:
     lsof = (
         "p500\ncmlx_lm.server\nn127.0.0.1:8081->127.0.0.1:61000\n"  # our server's end
-        f"p{os.getpid()}\ncpython3\nn127.0.0.1:61001->127.0.0.1:8081\n"  # iClaude itself
+        f"p{os.getpid()}\ncpython3\nn127.0.0.1:61001->127.0.0.1:8081\n"  # Isle itself
         "p700\ncCursor Helper\nn127.0.0.1:61002->127.0.0.1:8081\n"  # another app
     )
     clients = port_clients(8081, {500, os.getpid()}, lsof)
     assert [(c.pid, c.name) for c in clients] == [(700, "Cursor Helper")]
 
 
-async def test_an_iclaude_server_another_app_uses_is_never_unloaded_automatically() -> None:
+async def test_an_isle_server_another_app_uses_is_never_unloaded_automatically() -> None:
     class M:
         status, shared, detail = "ready", False, ""
 
@@ -96,7 +96,7 @@ def rt(paths: Paths) -> Runtime:
 
 
 def _fit(r: Runtime, model: str, ctx: int, m: MemorySnapshot, pids: tuple[int, ...], rss: int):
-    from iclaude.models import check_fit
+    from isle.models import check_fit
 
     lm = r.known_models[model]
     return check_fit(

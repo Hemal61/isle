@@ -5,13 +5,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from iclaude.agent import Agent, AgentServices, Conversation
-from iclaude.agent.context import durable_facts, new_facts, without_durable
-from iclaude.config import AgentConfig, Paths
-from iclaude.providers.base import Completion, Usage
-from iclaude.providers.fake import call, say
-from iclaude.storage import Memory
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent import Agent, AgentServices, Conversation
+from isle.agent.context import durable_facts, new_facts, without_durable
+from isle.config import AgentConfig, Paths
+from isle.providers.base import Completion, Usage
+from isle.providers.fake import call, say
+from isle.storage import Memory
+from isle.tools import BUILTIN_TOOLS
 
 GOAL = "Build the GOAL-7Q report with 12 sections"
 
@@ -101,8 +101,8 @@ def test_durable_facts_are_split_out_and_deduplicated() -> None:
 
 
 def test_context_usage_breaks_down_by_part(workdir, paths: Paths) -> None:
-    from iclaude.agent.loop import ATTACH_MARK
-    from iclaude.providers import FakeProvider
+    from isle.agent.loop import ATTACH_MARK
+    from isle.providers import FakeProvider
 
     memory = Memory(paths)
     memory.append("The user likes short answers", "p1")

@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from iclaude.agent import Conversation
-from iclaude.config import AgentConfig
-from iclaude.evals import TASKS, report_markdown, report_paths, run_task
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import call, say
+from isle.agent import Conversation
+from isle.config import AgentConfig
+from isle.evals import TASKS, report_markdown, report_paths, run_task
+from isle.providers import FakeProvider
+from isle.providers.fake import call, say
 
 
 def write(w: Path, name: str, text: str) -> None:
@@ -25,7 +25,7 @@ def sub(w: Path, name: str, old: str, new: str) -> None:
 
 
 SOLUTIONS = {
-    "create_file": lambda w: (write(w, "hello.txt", "Hello, iClaude!\n"), ""),
+    "create_file": lambda w: (write(w, "hello.txt", "Hello, Isle!\n"), ""),
     "fix_bug": lambda w: (sub(w, "calc.py", "a - b", "a + b"), ""),
     "rename_function": lambda w: (
         sub(w, "data.py", "get_data", "load_data"),

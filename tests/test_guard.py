@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from iclaude.agent.guard import check_call, repair_json
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent.guard import check_call, repair_json
+from isle.tools import BUILTIN_TOOLS
 
 TOOLS = {t.name: t for t in BUILTIN_TOOLS}
 

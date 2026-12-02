@@ -6,10 +6,10 @@ import httpx
 import pytest
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.config import MCPServerConfig, Paths, Settings
-from iclaude.connectors import fill_inputs, load_catalog, registry_entry, search_registry, with_status
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
+from isle.config import MCPServerConfig, Paths, Settings
+from isle.connectors import fill_inputs, load_catalog, registry_entry, search_registry, with_status
+from isle.runtime import Runtime
+from isle.server import create_app
 
 
 def test_every_catalog_entry_is_valid_and_sourced() -> None:

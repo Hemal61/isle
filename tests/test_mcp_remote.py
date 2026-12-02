@@ -11,12 +11,12 @@ import httpx
 import pytest
 from fixtures.fake_remote_mcp import FakeServer
 
-from iclaude.config import MCPServerConfig
-from iclaude.mcp_auth import AuthError, OAuthManager, TokenStore, require_secure
-from iclaude.mcp_client import MAX_OUTPUT_CHARS, MCPManager, default_client, fingerprint, limit_output
-from iclaude.mcp_secrets import oauth_account
-from iclaude.secrets_store import MemoryStore
-from iclaude.tools.base import ToolContext
+from isle.config import MCPServerConfig
+from isle.mcp_auth import AuthError, OAuthManager, TokenStore, require_secure
+from isle.mcp_client import MAX_OUTPUT_CHARS, MCPManager, default_client, fingerprint, limit_output
+from isle.mcp_secrets import oauth_account
+from isle.secrets_store import MemoryStore
+from isle.tools.base import ToolContext
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -64,7 +64,7 @@ async def test_falls_back_to_legacy_sse_and_by_type(workdir: Path) -> None:
 
 
 async def test_remote_tools_permissions_and_policies(workdir: Path) -> None:
-    from iclaude.permissions import check
+    from isle.permissions import check
 
     with FakeServer() as srv:
         cfg = remote(srv.url, tool_policy={"shout": "ask"})

@@ -9,16 +9,16 @@ from pathlib import Path
 
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.bridge import (
+from isle.bridge import (
     load_claude_code_session,
     load_export,
     parse_paste,
     scan_claude_code,
     structured_summary,
 )
-from iclaude.config import Paths, Settings
-from iclaude.runtime import Runtime
-from iclaude.server import create_app
+from isle.config import Paths, Settings
+from isle.runtime import Runtime
+from isle.server import create_app
 
 FX = Path(__file__).parent / "fixtures" / "bridge"
 

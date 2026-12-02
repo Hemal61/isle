@@ -6,13 +6,13 @@ from pathlib import Path
 
 import httpx
 
-from iclaude.config import MCPServerConfig, ModelConfig, Paths, load_settings
-from iclaude.mcp_client import MCPManager
-from iclaude.providers import Completion, OpenAICompatProvider, TextDelta, ThinkingDelta
-from iclaude.providers.openai_compat import TagSplitter
-from iclaude.skills import SkillLibrary
-from iclaude.storage import Memory, Store
-from iclaude.tools import ToolContext
+from isle.config import MCPServerConfig, ModelConfig, Paths, load_settings
+from isle.mcp_client import MCPManager
+from isle.providers import Completion, OpenAICompatProvider, TextDelta, ThinkingDelta
+from isle.providers.openai_compat import TagSplitter
+from isle.skills import SkillLibrary
+from isle.storage import Memory, Store
+from isle.tools import ToolContext
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

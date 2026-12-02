@@ -9,7 +9,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from iclaude import native_mac
+from isle import native_mac
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -98,5 +98,5 @@ def test_menu_shortcuts_are_unique_and_commands_are_handled() -> None:
 
 def test_menu_commands_are_quoted_safely() -> None:
     js = native_mac.js_command('x");alert(1);("')
-    assert js.startswith("window.iclaudeCommand && window.iclaudeCommand(")
+    assert js.startswith("window.isleCommand && window.isleCommand(")
     assert '\\"' in js  # the quote is escaped, so the page sees one string

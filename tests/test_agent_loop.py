@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 
-from iclaude.providers.base import Completion, ToolCall
-from iclaude.providers.fake import call, say
+from isle.providers.base import Completion, ToolCall
+from isle.providers.fake import call, say
 
 
 async def test_plain_answer_stops_after_one_step(harness):

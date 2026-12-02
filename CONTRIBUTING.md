@@ -11,12 +11,12 @@ uv sync --extra desktop     # Python 3.12+ and every dependency, into .venv only
 ## Run
 
 ```bash
-uv run iclaude                                          # with the native window
-uv run iclaude --no-window --no-model --port 8771       # headless, for API work
-ICLAUDE_HOME=/tmp/iclaude-dev uv run iclaude --port 8771  # throwaway data folder
+uv run isle                                          # with the native window
+uv run isle --no-window --no-model --port 8771       # headless, for API work
+ISLE_HOME=/tmp/isle-dev uv run isle --port 8771  # throwaway data folder
 ```
 
-Never point experiments at the real data folder (`~/Library/Application Support/iClaude`). Use `ICLAUDE_HOME`.
+Never point experiments at the real data folder (`~/Library/Application Support/Isle`). Use `ISLE_HOME`.
 
 ## Before every commit
 
@@ -27,7 +27,7 @@ uv run pytest -q
 
 - **Tests** use fake models (`providers/fake.py`), fake MCP servers (`tests/fixtures/`), fake memory snapshots and a throwaway git repo. They must not need a GPU, the network or the real Keychain (`conftest.py` swaps in an in-memory store).
 - **New behaviour** gets a test. Bugs get a test that fails first.
-- **UI changes:** check them in a headless instance with a throwaway `ICLAUDE_HOME`, and look at the result.
+- **UI changes:** check them in a headless instance with a throwaway `ISLE_HOME`, and look at the result.
 
 ## Style
 
@@ -40,7 +40,7 @@ uv run pytest -q
 
 - One feature or fix per commit. The subject line is imperative and under 72 characters (for example "Add model pool with LRU eviction"), and the body explains what and why.
 - Commits made with Claude end with a `Co-Authored-By:` line.
-- Don't commit generated or personal files. `.gitignore` covers `.venv`, `iClaude.app`, model weights, logs, data and notes.
+- Don't commit generated or personal files. `.gitignore` covers `.venv`, `Isle.app`, model weights, logs, data and notes.
 
 ## Docs
 

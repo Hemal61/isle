@@ -7,15 +7,15 @@ from typing import Any
 
 from conftest import TEST_HOSTS, make_test_client
 
-from iclaude.agent import Agent, AgentServices, Conversation
-from iclaude.config import AgentConfig, Paths, Settings
-from iclaude.providers import FakeProvider
-from iclaude.providers.fake import call, say
-from iclaude.rules import Rules
-from iclaude.runtime import BUNDLED_SKILLS, Runtime
-from iclaude.server import create_app
-from iclaude.skills import SkillLibrary, import_skill, scan_importable
-from iclaude.tools import BUILTIN_TOOLS
+from isle.agent import Agent, AgentServices, Conversation
+from isle.config import AgentConfig, Paths, Settings
+from isle.providers import FakeProvider
+from isle.providers.fake import call, say
+from isle.rules import Rules
+from isle.runtime import BUNDLED_SKILLS, Runtime
+from isle.server import create_app
+from isle.skills import SkillLibrary, import_skill, scan_importable
+from isle.tools import BUILTIN_TOOLS
 
 
 def test_rules_from_settings_and_the_working_folder(tmp_path: Path) -> None:
@@ -23,17 +23,17 @@ def test_rules_from_settings_and_the_working_folder(tmp_path: Path) -> None:
     rules.write("Use uv, not pip.")
     rules.write("Project uses Django.", "p1")
     wd = tmp_path / "work"
-    (wd / ".iclaude").mkdir(parents=True)
+    (wd / ".isle").mkdir(parents=True)
     (wd / "CLAUDE.md").write_text("Run tests with pytest -q.")
     (wd / "AGENTS.md").write_text("x" * 20_000)
-    (wd / ".iclaude" / "rules.md").write_text("Never touch migrations.")
+    (wd / ".isle" / "rules.md").write_text("Never touch migrations.")
     active = rules.active("p1", wd)
     assert [r["label"] for r in active] == [
         "Global rules",
         "Project rules",
         "CLAUDE.md",
         "AGENTS.md",
-        ".iclaude/rules.md",
+        ".isle/rules.md",
     ]
     assert active[3]["text"].endswith("[... cut]") and len(active[3]["text"]) < 12_100
     section = Rules.prompt_section(active)
