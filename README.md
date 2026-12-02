@@ -41,6 +41,12 @@ Browser UI (web/)  ──HTTP + streaming──▶  FastAPI server (server.py, r
 | `src/iclaude/mcp_auth.py` | Sign-in for remote MCP servers (OAuth 2.1 + PKCE). |
 | `src/iclaude/mcp_import.py` | Reads other apps' MCP configs; `uv run python -m iclaude.mcp_import` imports them all (off). |
 | `src/iclaude/secrets_store.py` | Keeps secrets in the macOS Keychain. |
+| `src/iclaude/models.py`, `hardware.py` | Model discovery, memory pre-flight check, downloads. |
+| `src/iclaude/connectors.py` | The verified connector catalog (`assets/catalog/connectors.json`). |
+| `src/iclaude/rules.py`, `skills.py` | Rules and skills. |
+| `src/iclaude/bridge.py` | Continue from Claude. |
+| `src/iclaude/selfupdate.py`, `launcher/rollback.sh` | Improve iClaude, with rollback. |
+| `src/iclaude/attachments.py` | Attachments and on-device text extraction. |
 | `src/iclaude/updates.py` | The "Check Claude updates" button. |
 | `src/iclaude/evals.py` | The 20-task eval set. |
 | `web/` | The UI. Plain HTML, CSS and JS, with libraries vendored in `web/vendor/`. |
@@ -56,6 +62,13 @@ Everything you create lives in `~/Library/Application Support/iClaude/`, never i
 - `skills/` is for your own skills: a `name.md` file, or `name/SKILL.md` with a `name:` and `description:` header.
 - `backups/` gets dated copies on start, every 30 minutes and on quit. The newest 20 are kept.
 - `workspaces/` holds the default working folders for chats.
+
+## What's in the app
+
+- **Model picker** (top bar): choose a model per chat. It checks memory first, and never uses another app's model server for a different model.
+- **Effort** (next to Send): Low, Medium, High or Max.
+- **Sidebar**: ✨ Improve (change iClaude itself, safely), ↪ From Claude (continue a Claude conversation), 📚 Skills & rules, 🧩 Connectors, 🔌 MCP, 📊 Stats, ⟳ Updates, ⚙ Settings.
+- **Attachments**: paste, drag or 📎. Pictures and documents are read on this Mac.
 
 ## Using a different model
 

@@ -23,6 +23,32 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 - Memory: global and per-project Markdown files, the `remember` tool, an editor in Settings.
 - Skills: Markdown instruction files (bundled + your own); the agent sees names and descriptions and loads one when it fits.
 
+## Models
+- Model picker: models in the Hugging Face cache and LM Studio, models served by Ollama or LM Studio, and a recommended catalog (verified repos, exact sizes) with Download buttons (only on click).
+- Memory pre-flight check before loading: weights + KV cache (per layer type) × 1.10 + 2 GB, compared with the GPU limit, free memory and other model servers; green / amber (asks) / red (blocked, with advice). Re-checked before launch; a banner offers to stop generating under memory pressure.
+- Swapping never touches another app's server: iClaude's own server runs other models on port 8081. Per-chat model and context, default in settings.
+- "Comparable to" lines with verified, sourced benchmark numbers (vendor-reported where so).
+
+## Effort, context and stats
+- Effort per chat (Low / Medium / High / Max): thinking on/off, thinking budget, step limit, self-check, subagent allowance.
+- Rolling structured summaries (goal, decisions, plan, files, open questions, key facts) merged at 75% full; durable facts saved to project memory; works inside one long task; "Context refreshed" divider.
+- Animated context ring with a breakdown on hover; mini bars per chat and per subagent.
+- Token statistics page: per-day chart, by model, chat and effort.
+
+## Connectors, skills and rules
+- Connectors screen: 22 verified connectors with source links (MCP reference servers, Xcode, Shopify Dev, GitHub, Notion, Linear, Slack, Metricool, Robinhood Trading, Google Workspace); "Browse more" searches the official MCP Registry only on click (community, unverified).
+- Skills screen: create, edit, delete, on/off, import Claude SKILL.md folders; matching skills are suggested in the prompt.
+- Rules: global and per-project, plus CLAUDE.md, AGENTS.md and .iclaude/rules.md from the working folder; a Rules chip per chat.
+
+## Continue from Claude
+- Paste a conversation or handoff (with a ready-made handoff prompt), import claude.ai's data export, or a local Claude Code session. A new chat starts from a structured summary with the full transcript as a file, and continues.
+
+## Improve iClaude
+- Change iClaude from a chat: separate git worktree branch, tests + ruff + headless start, an "Update ready" card with diff, Apply with a tagged good version and data backup, automatic rollback if the new version doesn't start, Undo and history. Security code needs a second confirmation; destructive-command guards can't be removed.
+
+## Attachments
+- Paste, drag or attach files and pictures (25 MB, no programs). Text extracted on this Mac (PDFKit, textutil, Vision OCR); big files are read in chunks; chips show size and token cost. Models that can see get the picture (needs mlx-vlm, installed only on click).
+
 ## Storage
 - Everything in `~/Library/Application Support/iClaude` (outside the app folder): chats in SQLite, memory, skills, config.
 - Automatic backups on start, every 30 minutes and on quit; keeps the newest 20.
@@ -35,6 +61,7 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 - Sidebar with projects and chats, search, delete; projects can point at a folder.
 - File attachments (button or drag and drop).
 - Artifacts pane: files written in the chat and code blocks, with code view and live preview for HTML, SVG and Markdown; copy and download.
+- Thinking animations (animated Lit i mark, shimmering status words, smooth streaming, tool spinners, pulsing subagents; reduced-motion aware).
 - Plan panel showing the todo list; high-contrast dark mode and a light mode; keyboard shortcuts (⌘K new chat, ⌘\ sidebar, ⌘. artifacts, Esc stop).
 
 ## Quality
