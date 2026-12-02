@@ -8,7 +8,7 @@ import os
 import sys
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from .router import Candidate, Route, Task, route, traits_for
 from .rules import Rules
 from .secrets_store import SecretStore, default_store
 from .selfupdate import SelfUpdater
+from .sharing import app_name, port_clients
 from .skills import SkillLibrary
 from .storage import Chat, Memory, Store
 from .tools import BUILTIN_TOOLS, Tool
@@ -80,6 +81,20 @@ class Run:
     always_allow: set[str] = field(default_factory=set)
     pending_tools: dict[str, str] = field(default_factory=dict)
     model_key: str = ""
+    choices: dict[str, asyncio.Future[dict[str, Any]]] = field(default_factory=dict)
+
+
+@dataclass
+class Situation:
+    """Something about other apps' models that you should decide on before iClaude continues."""
+
+    kind: str  # foreign_model / tight_memory
+    app: str
+    model: str
+    held_gb: float
+    text: str
+    options: list[dict[str, str]]
+    smaller: str = ""
 
 
 class Runtime:
@@ -131,9 +146,12 @@ class Runtime:
             first_port=settings.model.swap_port,
             idle_minutes=settings.idle_unload_minutes,
             port_free=_port_free,
+            outside=self._outside_clients,
         )
         self._reap_task: asyncio.Task[None] | None = None
         self.provider_factory: Callable[[ModelConfig], Provider] = OpenAICompatProvider
+        self.sharing_checks = manage_model and provider is None  # ask before touching other apps' models
+        self.app_name: Callable[[int], str] = app_name
 
     # ---------------------------------------------------------------- lifecycle
     async def startup(self) -> None:
@@ -527,6 +545,145 @@ class Runtime:
         r = route(task, self.candidates(self.context_for(chat)), self.settings.auto_routing)
         return r or Route(self.settings.model.model, "nothing else fits right now", "fallback")
 
+    def _outside_clients(self, slot: Any) -> list[str]:
+        """Other processes connected to one of iClaude's own model servers (then it's shared)."""
+        if not self.sharing_checks or slot.shared:
+            return []
+        port = int(slot.cfg.base_url.rsplit(":", 1)[-1].split("/")[0])
+        own = {os.getpid(), *(p for p in [slot.own_pid] if p)}
+        return [c.name for c in port_clients(port, own)]
+
+    def smaller_choice(self, ctx: int, avoid: str) -> str:
+        """The strongest installed model, other than ``avoid``, that fits comfortably."""
+        best = sorted(
+            (c for c in self.candidates(ctx) if c.id != avoid and c.fit in ("green", "loaded")),
+            key=lambda c: (c.traits["strength"], c.loaded),
+            reverse=True,
+        )
+        return best[0].id if best else ""
+
+    def assess_models(self, plan: Route, ctx: int) -> Situation | None:
+        """Does using ``plan.model`` touch another app's model, or need memory other apps hold?"""
+        if not self.sharing_checks:
+            return None
+        mem = self.read_memory()
+        own = {s.own_pid for s in self.pool.slots.values() if s.own_pid}
+        foreign = [p for p in mem.servers if p.pid not in own]
+        if not foreign:
+            return None
+        same = next((p for p in foreign if p.model == plan.model), None)
+        smaller = self.smaller_choice(ctx, plan.model)
+        name = short(plan.model)
+        if same is not None:
+            app = self.app_name(same.pid)
+            opts = [
+                {"id": "share", "label": f"Share it (use {app}'s {name})"},
+                {"id": "wait", "label": f"Wait until {app} is done with it"},
+            ]
+            if smaller:
+                opts.append({"id": "smaller", "label": f"Use {short(smaller)} instead"})
+            opts.append({"id": "cancel", "label": "Cancel"})
+            return Situation(
+                "foreign_model",
+                app,
+                plan.model,
+                round(same.rss / 2**30, 1),
+                f"{app} already has {name} loaded ({same.rss / 2**30:.1f} GB) and may be using it "
+                "right now. iClaude wants to use the same model for this chat. Sharing saves memory, "
+                "but if both apps are answering at once, each one is slower.",
+                opts,
+                smaller,
+            )
+        if plan.model in self.pool.loaded():
+            return None
+        idle = self.pool.idle_own(exclude=plan.model)
+        pids = tuple(p for p in (s.own_pid for s in idle) if p)
+        fit = self._pool_fit(plan.model, ctx, mem, pids, sum(self.pool.rss(mem, p) for p in pids))
+        if fit is None or fit.level in ("green", "loaded"):
+            return None
+        apps = sorted({self.app_name(p.pid) for p in foreign})
+        held = round(sum(p.rss for p in foreign) / 2**30, 1)
+        opts = [{"id": "wait", "label": "Wait until memory is free"}]
+        if smaller:
+            opts.append({"id": "smaller", "label": f"Use {short(smaller)} instead (it fits)"})
+        if fit.level == "amber":
+            opts.append({"id": "load_anyway", "label": "Load anyway (may slow other apps)"})
+        opts.append({"id": "cancel", "label": "Cancel"})
+        verb = "is tight" if fit.level == "amber" else "won't fit"
+        return Situation(
+            "tight_memory",
+            ", ".join(apps),
+            plan.model,
+            held,
+            f"Loading {name} {verb}: {fit.message} {', '.join(apps)} "
+            f"{'is' if len(apps) == 1 else 'are'} holding {held} GB for "
+            f"{'its' if len(apps) == 1 else 'their'} own model. iClaude never closes another app; "
+            "if you want that memory back, close it yourself and choose Wait.",
+            opts,
+            smaller,
+        )
+
+    async def ask_choice(self, run: Run, sit: Situation) -> dict[str, Any]:
+        remembered = (self.settings.sharing_choices or {}).get(sit.app)
+        if remembered in {o["id"] for o in sit.options}:
+            return {"choice": remembered, "remembered": True}
+        rid = uuid.uuid4().hex[:10]
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        run.choices[rid] = fut
+        await run.queue.put({"type": "model_choice", "request_id": rid, **asdict(sit)})
+        cancel = asyncio.create_task(run.agent.cancel.wait())
+        try:
+            done, _ = await asyncio.wait({fut, cancel}, return_when=asyncio.FIRST_COMPLETED)
+            answer = fut.result() if fut in done else {"choice": "cancel"}
+        finally:
+            cancel.cancel()
+            run.choices.pop(rid, None)
+        if answer.get("remember") and answer.get("choice") in ("share", "wait", "smaller", "cancel"):
+            self.settings.sharing_choices = {
+                **(self.settings.sharing_choices or {}),
+                sit.app: answer["choice"],
+            }
+            save_settings(self.paths, self.settings)
+        return answer
+
+    def answer_choice(self, chat_id: str, rid: str, choice: str, remember: bool) -> bool:
+        run = self.runs.get(chat_id)
+        fut = run.choices.get(rid) if run else None
+        if fut is None or fut.done():
+            return False
+        fut.set_result({"choice": choice, "remember": remember})
+        return True
+
+    async def settle_models(self, run: Run, plan: Route, ctx: int, say: Any) -> Route | None:
+        """Ask about other apps' models before loading. Returns the route to use, or None to stop."""
+        sit = await asyncio.to_thread(self.assess_models, plan, ctx)
+        while sit is not None:
+            answer = await self.ask_choice(run, sit)
+            choice = answer.get("choice")
+            allowed = {o["id"] for o in sit.options}
+            if choice not in allowed or choice == "cancel":
+                await run.queue.put({"type": "error", "text": "Cancelled: nothing was loaded."})
+                return None
+            if choice in ("share", "load_anyway"):
+                return plan
+            if choice == "smaller" and sit.smaller:
+                return Route(
+                    sit.smaller, f"smaller model that fits, instead of {short(plan.model)}", "smaller"
+                )
+            # wait: check again every few seconds; the stop button ends the wait
+            await say(
+                f"Waiting until {sit.app} {'is done' if sit.kind == 'foreign_model' else 'frees memory'}…"
+            )
+            while True:
+                if run.agent.cancel.is_set():
+                    return None
+                await asyncio.sleep(5)
+                nxt = await asyncio.to_thread(self.assess_models, plan, ctx)
+                if nxt is None or nxt.kind != sit.kind:
+                    sit = nxt
+                    break
+        return plan
+
     def label_for(self, r: Route) -> str:
         return (
             f"{short(r.model)} ({r.reason})"
@@ -650,8 +807,14 @@ class Runtime:
             return prov, lambda: self.pool.release(sub.model)
 
         async def go() -> None:
+            nonlocal plan
             held = False
             try:
+                settled = await self.settle_models(run, plan, ctx, say)
+                if settled is None:
+                    return
+                plan = settled
+                run.model_key = plan.model
                 try:
                     slot = await self.pool.acquire(
                         plan.model, ctx, lambda port: self.cfg_for_model(plan.model, ctx, port), say

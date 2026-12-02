@@ -347,6 +347,7 @@ async function send(text) {
         break;
       }
       case "permission_request": wait(false); live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
+      case "model_choice": wait(false); setStatus("Waiting for your choice…"); modelChoice(ev); break;
       case "usage": setRing(ev.used, ev.window, ev.parts); break;
       case "route": if (!$(".via", live)) live.prepend(el("div", { class: "via" }, ev.label)); break;
       case "status": setStatus(ev.text); if (document.contains(waiting)) waiting.say(ev.text.replace(/…$/, "")); break;
@@ -948,6 +949,35 @@ async function openStats() {
   await render();
 }
 
+/* ---------------------------------------------------------------- other apps' models */
+function modelChoice(ev) {
+  const cid = S.chat.id;
+  const remember = el("input", { type: "checkbox", id: "remember-app" });
+  const answer = async (choice) => {
+    try { await api(`/api/chats/${cid}/model-choice/${ev.request_id}`, { method: "POST", body: { choice, remember: remember.checked } }); } catch {}
+    $("#modal").close(); setStatus("");
+  };
+  modal(ev.kind === "foreign_model" ? `${ev.app} is using this model` : "Memory is tight",
+    el("div", { class: "sec-warn info" }, ev.kind === "foreign_model" ? "🤝 Shared model" : "🧠 Other apps are holding memory"),
+    el("p", {}, ev.text),
+    el("div", { class: "small muted" }, `Model: ${shortModel(ev.model)} · ${ev.app} holds about ${ev.held_gb} GB. iClaude never stops or closes another app.`),
+    el("div", { class: "choice-list" }, ev.options.map((o) => el("button", { class: o.id === "cancel" ? "" : o.id === ev.options[0].id ? "primary" : "", onclick: () => answer(o.id) }, o.label))),
+    el("label", { class: "small", for: "remember-app" }, remember, ` Remember for ${ev.app} (change it in Settings)`));
+  const dlg = $("#modal");
+  const onClose = () => { dlg.removeEventListener("close", onClose); if (dlg.dataset.answered !== ev.request_id) api(`/api/chats/${cid}/model-choice/${ev.request_id}`, { method: "POST", body: { choice: "cancel" } }).catch(() => {}); };
+  dlg.addEventListener("close", onClose);
+  for (const b of dlg.querySelectorAll(".choice-list button")) b.addEventListener("click", () => { dlg.dataset.answered = ev.request_id; });
+}
+async function sharingSection() {
+  const r = await api("/api/sharing");
+  const entries = Object.entries(r.remembered);
+  const box = el("div", { class: "small" }, entries.length ? entries.map(([app, c]) => `• ${app}: ${{ share: "share its model", wait: "wait", smaller: "use a smaller model", cancel: "cancel" }[c] || c}`).join("\n") : "No remembered choices.");
+  return [el("h3", {}, "Models shared with other apps"),
+    el("div", { class: "small muted" }, "What iClaude does without asking when another app (like Pattern Tutor) has a model loaded."),
+    box,
+    entries.length ? el("button", { onclick: async () => { await api("/api/sharing/reset", { method: "POST" }); box.textContent = "No remembered choices. iClaude will ask again."; } }, "Ask me again") : null];
+}
+
 /* ---------------------------------------------------------------- effort */
 const EFFORT_HELP = {
   low: "Low: no thinking, up to 15 steps, no subagents. Fastest.",
@@ -1054,9 +1084,10 @@ async function openModels() {
             el("div", { class: "mcp-top" }, el("b", {}, shortModel(m.model)),
               el("span", { class: "badge" + (m.busy ? " net" : " local") }, m.busy ? "busy" : m.state === "loading" ? "loading" : `idle ${Math.round(m.idle_s / 60)} min`),
               m.shared ? el("span", { class: "badge", title: "Served by another app (like Pattern Tutor). iClaude never stops it." }, "shared") : null,
+              m.shared_with && m.shared_with.length ? el("span", { class: "badge net", title: "Another app is connected to this model, so iClaude won't unload it on its own." }, "also used by " + m.shared_with.join(", ")) : null,
               m.rss_gb ? el("span", { class: "badge" }, `${m.rss_gb} GB`) : null,
               el("span", { class: "small muted" }, `port ${m.port}`))),
-          el("div", { class: "acts" }, m.shared ? null : el("button", { disabled: m.busy || undefined, title: m.busy ? "It's answering right now" : "", onclick: async () => {
+          el("div", { class: "acts" }, m.shared || (m.shared_with && m.shared_with.length) ? null : el("button", { disabled: m.busy || undefined, title: m.busy ? "It's answering right now" : "", onclick: async () => {
             try { await api("/api/pool/unload", { method: "POST", body: { model: m.model } }); refresh(); } catch (e) { msg.textContent = e.message; }
           } }, "Unload"))));
       }
@@ -1218,6 +1249,7 @@ async function openSettings() {
       catch (e) { msg.textContent = "Could not save: " + e.message; }
     } }, "Save settings"),
     ...(await selfHistorySection()),
+    ...(await sharingSection()),
     el("button", { class: "danger", onclick: () => { if (confirm("Quit iClaude and stop the model?")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">iClaude has quit. You can close this tab.</p>'; }); } }, "Quit iClaude"),
     msg);
 }

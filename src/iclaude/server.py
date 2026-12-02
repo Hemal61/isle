@@ -81,6 +81,11 @@ class ModelPick(BaseModel):
     context: int = 0
 
 
+class ChoiceBody(BaseModel):
+    choice: str
+    remember: bool = False
+
+
 class DownloadBody(BaseModel):
     repo: str
 
@@ -335,6 +340,22 @@ def create_app(
             "idle_unload_minutes": rt.settings.idle_unload_minutes,
             "auto_default": rt.is_auto(None),
         }
+
+    @app.post("/api/chats/{cid}/model-choice/{rid}")
+    async def model_choice(cid: str, rid: str, body: ChoiceBody) -> dict[str, bool]:
+        if not rt.answer_choice(cid, rid, body.choice, body.remember):
+            raise HTTPException(404, "That question has already been answered.")
+        return {"ok": True}
+
+    @app.get("/api/sharing")
+    async def sharing_get() -> dict[str, Any]:
+        return {"remembered": rt.settings.sharing_choices}
+
+    @app.post("/api/sharing/reset")
+    async def sharing_reset() -> dict[str, Any]:
+        rt.settings.sharing_choices = {}
+        save_settings(rt.paths, rt.settings)
+        return {"remembered": {}}
 
     @app.post("/api/pool/unload")
     async def pool_unload(body: ModelPick) -> dict[str, Any]:

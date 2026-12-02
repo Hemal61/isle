@@ -478,3 +478,7 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--accent); 
 /* auto routing */
 .via { font-size: 11.5px; color: var(--muted); margin-bottom: 6px; letter-spacing: .01em; }
 .auto-card { border-color: var(--accent); }
+
+.sec-warn.info { border-color: var(--warn); color: var(--warn); }
+.choice-list { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.choice-list button { text-align: left; }

@@ -195,6 +195,7 @@ class Settings(BaseModel):
     disabled_skills: list[str] = Field(default_factory=list)
     auto_routing: dict[str, Any] = Field(default_factory=dict)  # overrides for router.DEFAULT_CONFIG
     idle_unload_minutes: float = 10  # unload iClaude's own idle models after this long
+    sharing_choices: dict[str, str] = Field(default_factory=dict)  # "Remember for this app" answers
     # Saved as "mcpServers", the key other AI apps use. The old "mcp_servers" key is still read.
     mcp_servers: dict[str, MCPServerConfig] = Field(
         default_factory=dict,

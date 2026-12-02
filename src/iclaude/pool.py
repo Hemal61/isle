@@ -63,7 +63,9 @@ class ModelPool:
         port_free: Callable[[int], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
         wait_step: float = 2.0,
+        outside: Callable[[Slot], list[str]] | None = None,
     ) -> None:
+        self.outside = outside or (lambda slot: [])
         self.make_manager = make_manager
         self.read_memory = read_memory
         self.fit_check = fit_check
@@ -87,7 +89,11 @@ class ModelPool:
     def idle_own(self, exclude: str = "") -> list[Slot]:
         """iClaude's own models that nothing is using, least recently used first."""
         return sorted(
-            (s for s in self.slots.values() if not s.shared and s.refs == 0 and s.model != exclude),
+            (
+                s
+                for s in self.slots.values()
+                if not s.shared and s.refs == 0 and s.model != exclude and not self.outside(s)
+            ),  # another app connected to one of our servers makes it shared: not unloaded
             key=lambda s: s.last_used,
         )
 
@@ -188,7 +194,7 @@ class ModelPool:
     async def unload(self, model: str) -> bool:
         async with self._lock:
             slot = self.slots.get(model)
-            if slot is None or slot.refs > 0 or slot.shared:
+            if slot is None or slot.refs > 0 or slot.shared or self.outside(slot):
                 return False
             await self._stop(slot)
         await self._notify()
@@ -231,6 +237,7 @@ class ModelPool:
                     "refs": s.refs,
                     "idle_s": 0 if s.refs else int(now - s.last_used),
                     "rss_gb": round(self.rss(mem, s.own_pid) / 2**30, 1) if mem and s.own_pid else None,
+                    "shared_with": self.outside(s),
                 }
             )
         return out
