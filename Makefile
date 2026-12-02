@@ -1,0 +1,41 @@
+# Common tasks. Run `make help` to list them.
+.DEFAULT_GOAL := help
+UV ?= uv
+
+.PHONY: help setup lint format typecheck test cov eval app run clean
+
+help: ## List the tasks
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+
+setup: ## Install dependencies (asks nothing, changes only .venv)
+	$(UV) sync --group ci --extra desktop
+
+lint: ## ruff check, ruff format --check and mypy
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+	$(UV) run --group ci mypy
+
+format: ## Auto-fix lint and formatting
+	$(UV) run ruff check --fix .
+	$(UV) run ruff format .
+
+typecheck: ## mypy only
+	$(UV) run --group ci mypy
+
+test: ## Run the test suite
+	$(UV) run pytest -q
+
+cov: ## Tests with a coverage report
+	$(UV) run --group ci pytest -q --cov --cov-report=term
+
+eval: ## Run the 20-task agent eval against the configured model
+	$(UV) run isle-eval
+
+app: ## Build Isle.app (the double-click launcher)
+	./launcher/make_app.sh
+
+run: ## Start Isle in its window
+	$(UV) run --extra desktop isle
+
+clean: ## Remove caches
+	rm -rf .pytest_cache .ruff_cache .mypy_cache .coverage coverage.xml

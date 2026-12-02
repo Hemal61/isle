@@ -21,8 +21,8 @@ Never point experiments at the real data folder (`~/Library/Application Support/
 ## Before every commit
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run pytest -q
+make lint     # ruff check, ruff format --check, mypy
+make test     # or: make cov
 ```
 
 - **Tests** use fake models (`providers/fake.py`), fake MCP servers (`tests/fixtures/`), fake memory snapshots and a throwaway git repo. They must not need a GPU, the network or the real Keychain (`conftest.py` swaps in an in-memory store).

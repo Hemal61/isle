@@ -1,17 +1,44 @@
-<p align="center"><img src="assets/logo/isle-256.png" width="112" alt="Isle logo: a white i with a glowing teal dot"></p>
+<p align="center"><img src="assets/logo/isle-256.png" width="128" alt="Isle logo: a white i with a glowing teal dot"></p>
 
 <h1 align="center">Isle</h1>
 
-<p align="center"><b>A private AI assistant that lives on your Mac.</b><br>
+<p align="center"><b>A private AI agent that lives on your Mac.</b><br>
 It chats, writes and fixes code, works with your files and tools, and never sends your data anywhere.</p>
 
----
+<p align="center">
+  <a href="https://github.com/Hemal61/isle/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Hemal61/isle/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
+  <a href="https://github.com/astral-sh/ruff"><img alt="Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json"></a>
+  <img alt="Checked with mypy" src="https://img.shields.io/badge/types-mypy-2a6db2">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-198%20passing-2ea44f">
+  <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?logo=apple&logoColor=white">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-client-14b8a6">
+  <a href="LICENSE"><img alt="License: all rights reserved" src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey"></a>
+</p>
+
+<p align="center"><img src="docs/screenshots/after-chat.jpg" width="860" alt="Isle's native Mac window: translucent sidebar, inset traffic lights, the Lit i logo and the composer"></p>
+
+<p align="center">
+  <a href="#why">Why</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#requirements">Requirements</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#models-and-auto-routing">Models</a> ·
+  <a href="#security-in-short">Security</a> ·
+  <a href="#development">Development</a>
+</p>
+
+## Why
+
+Cloud assistants are excellent, but every file you show them leaves your machine, every message costs money, and nothing works on a plane. A modern Mac can run a capable open model locally. What's missing is the **harness**: the agent loop, tools, permissions, memory and UI that turn a raw model into something you can hand a real task to.
+
+Isle is that harness, built for a weaker local model to succeed: strict tool schemas, automatic repair of bad tool calls, loop detection, step caps, rolling context summaries and an eval suite to measure it. Everything stays on your disk.
 
 Isle is an AI agent app that runs entirely on your Mac. It uses local open models on Apple Silicon (MLX), so it works offline, costs nothing per message, and keeps every chat, file and memory on your own disk. It picks the right model for each task, loads models when needed and frees memory when they're idle. It can use the same tools other AI apps use (MCP), follows your rules and skills, can import a conversation you started in another assistant such as Claude, and can even improve its own code, safely.
 
-<p align="center"><img src="docs/screenshots/chat.jpg" width="820" alt="Isle fixing a bug: tool cards with a diff and test results"></p>
-
-## What it does
+## Highlights
 
 - **Works on your files.** It reads, writes and edits files with diffs, searches, runs commands and tests in a sandboxed folder, and keeps a plan. Every change asks first, unless you allow it.
 - **Picks the model for you.** In **Auto** mode it chooses a model for each task: the strongest one for hard work, a fast one for coding loops, one that can see for pictures. It loads models when needed and unloads idle ones, after checking each fits in memory first.
@@ -24,10 +51,33 @@ Isle is an AI agent app that runs entirely on your Mac. It uses local open model
 - **Improves itself.** Ask for a change to Isle. It builds it on a separate branch, tests it, shows you the diff, and only applies it when you click, with automatic rollback.
 - **Shows its work.** Effort levels (Low → Max), a live context meter, token statistics, and a note under every reply saying which model answered and why.
 
+<p align="center"><img src="docs/screenshots/chat.jpg" width="820" alt="Isle fixing a bug: tool cards with a diff and test results"></p>
+
 <p align="center">
   <img src="docs/screenshots/models.jpg" width="400" alt="Model picker with Auto and memory fit badges">
   <img src="docs/screenshots/stats.jpg" width="400" alt="Token statistics">
 </p>
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Mac["Your Mac (nothing leaves it by default)"]
+    W["Native window<br/>pywebview · WKWebView<br/>menus, vibrancy"] -- "HTTP + SSE<br/>token, Host/Origin guard" --> S["FastAPI server"]
+    S --> A["Agent loop<br/>plan → tools → results<br/>repair · loop guard · compaction"]
+    S --> D[("SQLite chats, memory,<br/>rules, skills, backups")]
+    A --> T["Built-in tools<br/>files+diffs · search · sandboxed shell<br/>Python/tests · plan · subagents"]
+    A --> P["Provider interface"]
+    A --> C["MCP client"]
+    P --> R["Router + model pool<br/>fit check · LRU unload"]
+    R --> M["mlx_lm.server<br/>(Ollama / LM Studio)"]
+    C --> L["Local MCP servers"]
+    S --> K[("macOS Keychain")]
+  end
+  C -. "only if you add one" .-> X["Remote MCP<br/>(OAuth 2.1 + PKCE)"]
+```
+
+More detail, including one message end to end, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Requirements
 
