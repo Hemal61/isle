@@ -455,3 +455,11 @@ details.thinking > summary.shimmer { display: inline-block; }
 pre.handoff { white-space: pre-wrap; font-size: 12px; background: var(--code-bg); border: 1px solid var(--border);
   border-radius: 8px; padding: 8px 10px; margin: 0; }
 details.import-card > summary { cursor: pointer; font-size: 13.5px; color: var(--accent); }
+
+/* improve iClaude */
+#self-bar, #notice { border: 1px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px;
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#self-bar.hidden, #notice.hidden { display: none; }
+.sec-warn { border: 1px solid var(--bad); color: var(--bad); border-radius: 10px; padding: 8px 12px; font-weight: 600; }
+details.step > summary { cursor: pointer; font-size: 13.5px; }
+details.step pre { max-height: 220px; overflow: auto; font-size: 12px; }

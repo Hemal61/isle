@@ -363,6 +363,7 @@ function permissionCard(ev) {
   return card;
 }
 function setRunning(on) {
+  setTimeout(() => typeof showSelfBar === "function" && showSelfBar(), 0);
   S.running = on;
   $("#send").classList.toggle("hidden", on);
   $("#stop").classList.toggle("hidden", !on);
@@ -490,7 +491,80 @@ function showChatMeta() {
   $("#model-chip-label").textContent = shortModel(id) || "Model";
   $("#model-chip").title = `Model for this chat: ${id || "default"}${c && c.context ? `, context ${c.context.toLocaleString()} tokens` : ""}. Click to change.`;
   if (typeof showEffort === "function") showEffort();
+  if (typeof showSelfBar === "function") showSelfBar();
   if (!c) setRing(0, 1);
+}
+
+/* ---------------------------------------------------------------- improve iClaude */
+function openImprove() {
+  const ta = el("textarea", { class: "short", placeholder: "e.g. Show the token count next to the context ring" });
+  const msg = el("div", { class: "small muted" });
+  modal("Improve iClaude",
+    el("div", { class: "small muted" }, "Describe a change to iClaude itself. It's built on a separate branch (the app you're using isn't touched), then tested. You see the result and decide whether to apply it. Your chats, memory, settings and Keychain are never part of an update."),
+    ta, msg,
+    el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => {
+      try {
+        const r = await api("/api/self/start", { method: "POST", body: { request: ta.value } });
+        $("#modal").close(); await loadChats(); await loadChat(r.chat.id); send(r.message);
+      } catch (e) { msg.textContent = e.message; }
+    } }, "Start")));
+}
+function showSelfBar() {
+  const bar = $("#self-bar");
+  const on = S.chat && S.chat.self_slug && !S.running;
+  bar.classList.toggle("hidden", !on);
+  if (!on) return;
+  bar.innerHTML = "";
+  bar.append(el("span", { class: "small" }, "✨ This chat changes iClaude on its own branch."),
+    el("button", { class: "primary", onclick: checkUpdate }, "Check & prepare update"),
+    el("button", { onclick: async () => { if (confirm("Throw this change away?")) { await api(`/api/chats/${S.chat.id}/self/discard`, { method: "POST" }); S.chat.self_slug = ""; showSelfBar(); } } }, "Discard"));
+}
+async function checkUpdate() {
+  const cid = S.chat.id;
+  modal("Checking the update…", el("div", { class: "thinker-wrap" }, thinker()), el("div", { class: "small muted" }, "Running the tests, ruff and a quick headless start. This can take a few minutes."));
+  let r;
+  try { r = await api(`/api/chats/${cid}/self/check`, { method: "POST" }); }
+  catch (e) { modal("Couldn't check the update", el("div", {}, e.message)); return; }
+  const c = r.check;
+  const steps = c.steps.map((st) => el("details", { class: "step" }, el("summary", {}, `${st.ok ? "✓" : "✗"} ${st.name}`), el("pre", {}, st.output || "")));
+  const applyBtn = el("button", { class: "primary", disabled: !c.ok || undefined, onclick: async () => {
+    let confirm_security = false, approve_dependencies = false;
+    if (c.touches_security.length) {
+      if (!confirm("This update changes security code:\n" + c.touches_security.join("\n") + "\n\nApply it?")) return;
+      if (!confirm("Second confirmation: apply a change to iClaude's security code?")) return;
+      confirm_security = true;
+    }
+    if (c.new_dependencies.length) {
+      if (!confirm("This update adds new packages, installed into iClaude's own folder only:\n" + c.new_dependencies.join(", ") + "\n\nAllow them?")) return;
+      approve_dependencies = true;
+    }
+    try {
+      await api(`/api/chats/${cid}/self/apply`, { method: "POST", body: { confirm_security, approve_dependencies } });
+      S.chat.self_slug = ""; showSelfBar();
+      modal("Update applied", el("div", {}, "The previous version was tagged and your data was backed up. Restart to finish: iClaude checks that the new version starts, and goes back automatically if it doesn't."),
+        el("div", { class: "row" }, el("button", { class: "primary", onclick: async () => { await api("/api/self/restart", { method: "POST" }); document.body.innerHTML = '<p class="pad">Restarting iClaude…</p>'; } }, "Restart to finish")));
+    } catch (e) { alert(e.message); }
+  } }, "Apply");
+  modal("Update ready",
+    el("div", { class: "ctx-summary" }, renderMarkdown(r.summary || "(no summary)")),
+    c.weakens_guards.length ? el("div", { class: "mcp-err" }, "Refused: this change removes destructive-action guards (" + c.weakens_guards.join(", ") + ").") : null,
+    c.touches_security.length ? el("div", { class: "sec-warn" }, "⚠ Touches security: " + c.touches_security.join(", ") + ". Applying needs a second confirmation.") : null,
+    c.new_dependencies.length ? el("div", { class: "mcp-auth" }, "Adds packages: " + c.new_dependencies.join(", ")) : null,
+    el("div", { class: "small" }, `${c.files.length} file(s): ${c.files.join(", ")}`),
+    el("h3", {}, c.ok ? "Checks passed" : "Checks failed: Apply is off"), ...steps,
+    el("h3", {}, "Changes"), renderDiff(c.diff),
+    el("div", { class: "row" }, applyBtn, el("button", { onclick: () => $("#modal").close() }, "Not now")));
+}
+async function selfHistorySection() {
+  const h = (await api("/api/self/history")).history;
+  const msg = el("div", { class: "small muted" });
+  return [el("h3", {}, "iClaude updates"),
+    h.length ? el("div", { class: "small" }, h.slice(0, 10).map((x) => `• ${x.applied} — ${x.summary.split("\n")[0] || x.slug} (${x.status})`).join("\n")) : el("div", { class: "small muted" }, "No self-updates yet."),
+    el("div", { class: "row" }, el("button", { disabled: !h.some((x) => x.status === "applied") || undefined, onclick: async () => {
+      if (!confirm("Undo the last update and go back to the previous version? iClaude will restart.")) return;
+      try { await api("/api/self/undo", { method: "POST" }); await api("/api/self/restart", { method: "POST" }); document.body.innerHTML = '<p class="pad">Going back to the previous version and restarting…</p>'; }
+      catch (e) { msg.textContent = e.message; }
+    } }, "Undo last update")), msg];
 }
 
 /* ---------------------------------------------------------------- continue from Claude */
@@ -1040,6 +1114,11 @@ async function pollStatus() {
     $("#model-label").textContent = { off: "Model off", loading: "Loading…", ready: "Ready", error: "Model error" }[s] || s;
     $("#model-toggle").title = `${st.model.model}\n${st.model.detail || ""}\nClick to turn ${s === "off" || s === "error" ? "on" : "off"}.`;
     $("#hint").textContent = s === "ready" ? "" : s === "loading" ? "The model is loading. You can type meanwhile." : s === "off" ? "The model is off. Turn it on to chat." : st.model.detail;
+    const nb = $("#notice");
+    if (st.notice) {
+      nb.innerHTML = ""; nb.append("ℹ " + st.notice, el("button", { onclick: async () => { await api("/api/notice/dismiss", { method: "POST" }); nb.classList.add("hidden"); } }, "OK"));
+      nb.classList.remove("hidden");
+    }
     const mw = $("#mem-warning");
     const p = st.memory && st.memory.pressure;
     if (p && p !== "normal" && st.running.length) {
@@ -1093,6 +1172,7 @@ async function openSettings() {
       try { await api("/api/settings", { method: "PUT", body: JSON.parse(cfg.value) }); msg.textContent = "Settings saved."; pollStatus(); }
       catch (e) { msg.textContent = "Could not save: " + e.message; }
     } }, "Save settings"),
+    ...(await selfHistorySection()),
     el("button", { class: "danger", onclick: () => { if (confirm("Quit iClaude and stop the model?")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">iClaude has quit. You can close this tab.</p>'; }); } }, "Quit iClaude"),
     msg);
 }
@@ -1430,6 +1510,7 @@ function bind() {
   $("#open-connectors").onclick = openConnectors;
   $("#open-skills").onclick = openSkills;
   $("#open-bridge").onclick = openBridge;
+  $("#open-improve").onclick = openImprove;
   $("#rules-chip").onclick = openSkills;
   $("#open-stats").onclick = openStats;
   $("#model-chip").onclick = openModels;

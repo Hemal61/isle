@@ -76,6 +76,7 @@ class Chat:
     effort: str = ""  # "" = the default effort
     ctx_used: int = 0  # last known context use, for the sidebar meters
     ctx_window: int = 0
+    self_slug: str = ""  # set for 'Improve iClaude' chats: the self-update branch they work on
 
     def to_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -101,6 +102,7 @@ class Store:
             ("effort", "TEXT NOT NULL DEFAULT ''"),
             ("ctx_used", "INTEGER NOT NULL DEFAULT 0"),
             ("ctx_window", "INTEGER NOT NULL DEFAULT 0"),
+            ("self_slug", "TEXT NOT NULL DEFAULT ''"),
         ):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE chats ADD COLUMN {col} {ddl}")
@@ -181,6 +183,7 @@ class Store:
             "effort",
             "ctx_used",
             "ctx_window",
+            "self_slug",
         }
         sets, vals = [], []
         for k, v in fields.items():

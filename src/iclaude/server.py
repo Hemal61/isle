@@ -7,6 +7,7 @@ import html
 import json
 import re
 import secrets
+import subprocess
 import webbrowser
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -38,6 +39,7 @@ from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .model_compare import comparison
 from .models import CATALOG, scan_local, scan_servers
 from .runtime import APP_DIR, Runtime
+from .selfupdate import restart_app
 from .skills import import_skill, scan_importable, skill_text, write_user_skill
 from .storage import Chat
 from .updates import UpdateChecker, build_task
@@ -135,6 +137,15 @@ class PasteBody(BaseModel):
 class BridgePick(BaseModel):
     id: str
     folder: str = ""
+
+
+class SelfStart(BaseModel):
+    request: str
+
+
+class SelfApply(BaseModel):
+    confirm_security: bool = False
+    approve_dependencies: bool = False
 
 
 class ConnectorAdd(BaseModel):
@@ -254,6 +265,7 @@ def create_app(
             "data_dir": str(rt.paths.home),
             "running": list(rt.runs),
             "memory": rt.memory_state,
+            "notice": rt.notice,
             "download": rt.downloader.progress(),
         }
 
@@ -673,6 +685,122 @@ def create_app(
             conv = await asyncio.to_thread(load_claude_code_session, Path(body.id)) or conv
             conv.id = body.id
         return make_import_chat(conv, folder=body.folder.strip())
+
+    # ------------------------------------------------------- improve iClaude
+    SELF_BRIEF = (
+        "[Improve iClaude] You are changing iClaude's own source code. Your working folder is a separate "
+        "git worktree on its own branch, so the running app is not affected. Rules: keep the change small "
+        "and focused; follow the existing style; add or update tests; run `uv run --offline pytest -q` and "
+        "`uv run --offline ruff check .` here before you finish; never touch the user's data folder; don't "
+        "weaken permission prompts, the sandbox, the Keychain or sign-in code. When done, reply with a short "
+        "plain-language summary of what changed.\n\nThe change the user wants:\n"
+    )
+
+    def self_chat(cid: str) -> Chat:
+        chat = get_chat(cid)
+        if not chat.self_slug:
+            raise HTTPException(400, "This isn't an 'Improve iClaude' chat.")
+        return chat
+
+    @app.post("/api/self/start")
+    async def self_start(body: SelfStart) -> dict[str, Any]:
+        req = body.request.strip()
+        if len(req) < 5:
+            raise HTTPException(400, "Describe the change you want.")
+        try:
+            slug, wt = await asyncio.to_thread(rt.selfupdate.start, req)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e)) from e
+        chat = rt.store.create_chat("✨ " + req[:60], workdir=str(wt), mode="auto")
+        rt.store.update_chat(chat.id, self_slug=slug)
+        return {"chat": chat_json(rt, rt.store.get_chat(chat.id)), "message": SELF_BRIEF + req}  # type: ignore[arg-type]
+
+    @app.post("/api/chats/{cid}/self/check")
+    async def self_check(cid: str) -> dict[str, Any]:
+        chat = self_chat(cid)
+        if cid in rt.runs:
+            raise HTTPException(409, "Wait for the agent to finish first.")
+        summary = next(
+            (
+                m.get("content")
+                for m in reversed(rt.store.messages(cid))
+                if m.get("role") == "assistant" and m.get("content")
+            ),
+            "",
+        )
+        try:
+            res = await asyncio.to_thread(rt.selfupdate.check, chat.self_slug, summary or "")
+        except RuntimeError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"check": asdict(res), "summary": summary}
+
+    @app.post("/api/chats/{cid}/self/apply")
+    async def self_apply(cid: str, body: SelfApply) -> dict[str, Any]:
+        chat = self_chat(cid)
+        summary = next(
+            (
+                m.get("content")
+                for m in reversed(rt.store.messages(cid))
+                if m.get("role") == "assistant" and m.get("content")
+            ),
+            "",
+        )
+
+        def rebuild() -> None:
+            subprocess.run([str(APP_DIR / "launcher" / "make_app.sh")], cwd=APP_DIR, timeout=120, check=False)
+
+        try:
+            out = await asyncio.to_thread(
+                rt.selfupdate.apply,
+                chat.self_slug,
+                lambda: rt.store.backup(rt.settings.backup_keep),
+                body.confirm_security,
+                body.approve_dependencies,
+                summary or "",
+                rebuild,
+            )
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except RuntimeError as e:
+            raise HTTPException(400, str(e)) from e
+        if body.approve_dependencies:
+            # approved new dependencies go into this project's own .venv only
+            await asyncio.to_thread(
+                subprocess.run, ["uv", "sync", "--extra", "desktop"], cwd=APP_DIR, timeout=900, check=False
+            )
+        rt.store.update_chat(cid, self_slug="")
+        return out
+
+    @app.post("/api/chats/{cid}/self/discard")
+    async def self_discard(cid: str) -> dict[str, bool]:
+        chat = self_chat(cid)
+        await asyncio.to_thread(rt.selfupdate.discard, chat.self_slug)
+        rt.store.update_chat(cid, self_slug="")
+        return {"ok": True}
+
+    @app.get("/api/self/history")
+    async def self_history() -> dict[str, Any]:
+        return {"history": list(reversed(rt.selfupdate.history()))}
+
+    @app.post("/api/self/undo")
+    async def self_undo() -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(rt.selfupdate.undo_last)
+        except RuntimeError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/self/restart")
+    async def self_restart() -> dict[str, str]:
+        """Quit and open iClaude again (chats are kept: they live in the data folder)."""
+        restart_app(APP_DIR)
+        if app.state.quit:
+            app.state.quit()
+        return {"status": "restarting"}
+
+    @app.post("/api/notice/dismiss")
+    async def notice_dismiss() -> dict[str, bool]:
+        rt.notice = ""
+        return {"ok": True}
 
     # ------------------------------------------------------------ connectors
     @app.get("/api/connectors")

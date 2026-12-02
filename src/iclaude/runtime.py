@@ -25,6 +25,7 @@ from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, s
 from .providers import OpenAICompatProvider, Provider
 from .rules import Rules
 from .secrets_store import SecretStore, default_store
+from .selfupdate import SelfUpdater
 from .skills import SkillLibrary
 from .storage import Chat, Memory, Store
 from .tools import BUILTIN_TOOLS, Tool
@@ -67,6 +68,8 @@ class Runtime:
         self.memory = Memory(paths)
         self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS, disabled=set(settings.disabled_skills))
         self.rules = Rules(paths.rules)
+        self.selfupdate = SelfUpdater(APP_DIR, paths.home)
+        self.notice = ""  # shown once in the app (e.g. "the last update was rolled back")
         self.secrets = secrets if secrets is not None else default_store()
         self.oauth = OAuthManager(
             TokenStore(self.secrets), discovery_client, f"http://127.0.0.1:{settings.port}/oauth/callback"
@@ -96,6 +99,8 @@ class Runtime:
 
     # ---------------------------------------------------------------- lifecycle
     async def startup(self) -> None:
+        with contextlib.suppress(Exception):
+            self.notice = self.selfupdate.rollback_notice()
         self.store.backup(self.settings.backup_keep)
         self._backup_task = asyncio.create_task(self._backup_every(30 * 60))
         # MCP servers connect in the background so a slow one never holds up the app.
