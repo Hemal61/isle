@@ -27,7 +27,7 @@ from pathlib import Path
 import uvicorn
 
 from .config import Paths, load_settings
-from .runtime import Runtime
+from .runtime import APP_DIR, Runtime
 from .server import create_app
 
 
@@ -176,8 +176,18 @@ def main(argv: list[str] | None = None) -> None:
                 break
             time.sleep(0.1)
         try:
+            native_url = url.replace("/#t=", "/?native=1#t=")  # the page lays out around the traffic lights
             window = webview.create_window(  # type: ignore[attr-defined]
-                "iClaude", url, width=1320, height=880, min_size=(760, 520), background_color="#0b0d10"
+                "iClaude",
+                native_url,
+                width=1320,
+                height=880,
+                min_size=(760, 520),
+                background_color="#1e1e1e",
+                vibrancy=True,
+                transparent=True,
+                frameless=True,  # a see-through title bar; native_mac shows the traffic lights again
+                easy_drag=False,  # only the page's toolbar row (.pywebview-drag-region) moves the window
             )
 
             def focus() -> bool:
@@ -200,8 +210,20 @@ def main(argv: list[str] | None = None) -> None:
                     window.destroy()
 
             app.state.quit = quit_all
+
+            def native_setup() -> None:
+                """Runs beside the GUI loop: once the window is up, add the Mac chrome and menus."""
+                window.events.shown.wait(30)
+                from . import native_mac
+
+                def on_command(cmd: str) -> None:
+                    with contextlib.suppress(Exception):
+                        window.evaluate_js(native_mac.js_command(cmd))
+
+                native_mac.run_on_main(lambda: native_mac.install(window, on_command, quit_all, APP_DIR))
+
             log("opening the iClaude window")
-            webview.start()  # type: ignore[attr-defined]
+            webview.start(native_setup)  # type: ignore[attr-defined]
         except Exception:
             log("the window could not open:\n" + traceback.format_exc())
             dialog(
