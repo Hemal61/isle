@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 
 KNOWN_APPS = (
@@ -33,7 +34,7 @@ def _ps(pid: int) -> tuple[int, str]:
     return (int(m.group(1)), m.group(2)) if m else (0, "")
 
 
-def app_name(pid: int, ps: callable = _ps) -> str:  # type: ignore[valid-type]
+def app_name(pid: int, ps: Callable[[int], tuple[int, str]] = _ps) -> str:
     """The app a process belongs to: walks up a few parents looking for a name we know."""
     first = ""
     cur = pid

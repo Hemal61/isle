@@ -76,7 +76,7 @@ class Conversation:
     summary: str = ""
     context_start: int = 0
     todos: list[dict[str, Any]] = field(default_factory=list)
-    on_append: Callable[[dict[str, Any]], None] | None = None
+    on_append: Callable[[dict[str, Any]], object] | None = None
     on_state: Callable[[str, int], None] | None = None
 
     def add(self, msg: dict[str, Any]) -> dict[str, Any]:
@@ -623,7 +623,7 @@ class Agent:
                 )
                 return await self._record(conv, call_id, tool.name, args, result, recent), False
 
-        run_task = asyncio.create_task(tool.run(args, ctx))
+        run_task: asyncio.Future[ToolResult] = asyncio.ensure_future(tool.run(args, ctx))
         cancel_wait = asyncio.create_task(self.cancel.wait())
         started = time.monotonic()
         try:

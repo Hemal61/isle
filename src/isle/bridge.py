@@ -176,7 +176,7 @@ def load_export(data: bytes, filename: str = "") -> list[Conversation]:
         raise ValueError("That isn't a claude.ai conversations.json file.") from e
     if not isinstance(items, list):
         raise ValueError("That isn't a claude.ai conversations.json file.")
-    out = []
+    out: list[Any] = []
     for it in items:
         if not isinstance(it, dict) or not isinstance(it.get("chat_messages"), list):
             continue

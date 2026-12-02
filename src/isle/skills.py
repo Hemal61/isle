@@ -15,6 +15,7 @@ Only the name and description go in the system prompt; the agent calls
 
 from __future__ import annotations
 
+import builtins
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -133,7 +134,7 @@ class SkillLibrary:
                 return s
         return None
 
-    def suggest(self, text: str, limit: int = 2) -> list[str]:
+    def suggest(self, text: str, limit: int = 2) -> builtins.list[str]:
         """Skills whose name or description share words with the request (best first)."""
         want = keywords(text)
         if not want:

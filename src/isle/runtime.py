@@ -109,6 +109,9 @@ class Runtime:
         self.paths = paths
         self.settings = settings
         self.store = Store(paths)
+        # filled by the server: skills found by an import scan, and conversations to continue from
+        self.skill_scan: dict[str, Any] = {}
+        self.bridge_cache: dict[str, Any] = {}
         self.memory = Memory(paths)
         self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS, disabled=set(settings.disabled_skills))
         self.rules = Rules(paths.rules)
@@ -250,7 +253,7 @@ class Runtime:
         cfg = unmask(cfg, old)
         # keep Isle's own safety fields; a changed command or URL needs a fresh review
         same_target = cfg.connection_key() | {"enabled": None} == old.connection_key() | {"enabled": None}
-        keep = {"tool_policy": old.tool_policy, "pins": old.pins if same_target else None}
+        keep: dict[str, Any] = {"tool_policy": old.tool_policy, "pins": old.pins if same_target else None}
         if not same_target:
             keep |= {"approved": False, "enabled": False}
         else:
@@ -632,7 +635,8 @@ class Runtime:
         await run.queue.put({"type": "model_choice", "request_id": rid, **asdict(sit)})
         cancel = asyncio.create_task(run.agent.cancel.wait())
         try:
-            done, _ = await asyncio.wait({fut, cancel}, return_when=asyncio.FIRST_COMPLETED)
+            waiters: set[asyncio.Future[Any]] = {fut, cancel}
+            done, _ = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
             answer = fut.result() if fut in done else {"choice": "cancel"}
         finally:
             cancel.cancel()
@@ -733,7 +737,8 @@ class Runtime:
             await run.queue.put({"type": "permission_request", "request_id": rid, **req})
             cancel = asyncio.create_task(run.agent.cancel.wait())
             try:
-                done, _ = await asyncio.wait({fut, cancel}, return_when=asyncio.FIRST_COMPLETED)
+                waiters: set[asyncio.Future[Any]] = {fut, cancel}
+                done, _ = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
                 return fut in done and fut.result()
             finally:
                 cancel.cancel()
@@ -786,8 +791,8 @@ class Runtime:
             raise RuntimeError("This chat is already running.")
         run = Run(chat.id, None, asyncio.Queue())  # type: ignore[arg-type]
         run.agent = self.new_agent(run, chat)
-        plan = plan or self.plan_route(chat, text, images=bool(parts))
-        run.model_key = plan.model
+        route: Route = plan or self.plan_route(chat, text, images=bool(parts))
+        run.model_key = route.model
         conv = self.conversation(chat)
         ctx = self.context_for(chat)
 
@@ -806,17 +811,17 @@ class Runtime:
             return prov, lambda: self.pool.release(sub.model)
 
         async def go() -> None:
-            nonlocal plan
+            nonlocal route
             held = False
             try:
-                settled = await self.settle_models(run, plan, ctx, say)
+                settled = await self.settle_models(run, route, ctx, say)
                 if settled is None:
                     return
-                plan = settled
-                run.model_key = plan.model
+                route = settled
+                run.model_key = route.model
                 try:
                     slot = await self.pool.acquire(
-                        plan.model, ctx, lambda port: self.cfg_for_model(plan.model, ctx, port), say
+                        route.model, ctx, lambda port: self.cfg_for_model(route.model, ctx, port), say
                     )
                 except PoolError as e:
                     await run.queue.put({"type": "error", "text": str(e)})
@@ -826,15 +831,15 @@ class Runtime:
                     run.agent.provider = self.provider_factory(slot.cfg)
                 if self.is_auto(chat):
                     run.agent.pick_subagent = pick_subagent
-                run.agent.route_label = self.label_for(plan)
-                await run.queue.put({"type": "route", "model": plan.model, "label": run.agent.route_label})
-                self._record_stats(chat.id, {"type": "route", "model": plan.model, "note": plan.reason})
+                run.agent.route_label = self.label_for(route)
+                await run.queue.put({"type": "route", "model": route.model, "label": run.agent.route_label})
+                self._record_stats(chat.id, {"type": "route", "model": route.model, "note": route.reason})
                 await run.agent.run(conv, text, parts, meta)
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:
                 if held:
-                    self.pool.release(plan.model)
+                    self.pool.release(route.model)
                 usage = run.agent.context_usage(conv)
                 with contextlib.suppress(Exception):
                     self.store.update_chat(chat.id, ctx_used=usage["used"], ctx_window=usage["window"])

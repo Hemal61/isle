@@ -289,7 +289,7 @@ def scan_hf_cache(hub: Path) -> list[LocalModel]:
 
 
 def scan_lmstudio(root: Path) -> list[LocalModel]:
-    out = []
+    out: list[LocalModel] = []
     if not root.is_dir():
         return out
     for cfg_file in sorted(root.glob("*/*/config.json")):

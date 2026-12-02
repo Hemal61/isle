@@ -83,7 +83,7 @@ class KeychainStore:
             raise SecretError("bad keychain service name")
         if sys.platform != "darwin":
             raise SecretError("The Keychain is only available on macOS.")
-        self.service = service
+        self.service: str = service
 
     def _check(self, account: str) -> None:
         if not _ACCOUNT_OK.match(account):

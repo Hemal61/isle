@@ -74,7 +74,7 @@ def _rpc_error(msg: dict[str, Any]) -> MCPError:
 
 async def iter_sse(lines: AsyncIterator[str]) -> AsyncIterator[tuple[str, str]]:
     """Yield (event, data) pairs from SSE text lines."""
-    event, data = "message", []
+    event, data = "message", list[str]()
     async for raw in lines:
         line = raw.rstrip("\r")
         if line == "":

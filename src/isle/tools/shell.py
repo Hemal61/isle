@@ -44,6 +44,7 @@ def _env() -> dict[str, str]:
     extra = [str(Path.home() / ".local" / "bin"), "/opt/homebrew/bin", "/usr/local/bin"]
     env["PATH"] = os.pathsep.join([*extra, env.get("PATH", "/usr/bin:/bin")])
     env.setdefault("PYTHONUNBUFFERED", "1")
+    env.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # quick same-size edits must not run stale .pyc
     env["TERM"] = "dumb"
     return env
 

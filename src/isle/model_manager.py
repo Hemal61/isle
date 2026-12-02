@@ -10,7 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import IO, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -50,7 +50,7 @@ class ModelManager:
         self.status: Status = "off"
         self.detail = ""
         self._task: asyncio.Task[None] | None = None
-        self._log = None
+        self._log: IO[bytes] | None = None
         self.shared = False  # True when another app's server is being used (never stopped by us)
 
     def info(self) -> dict[str, object]:
@@ -99,10 +99,11 @@ class ModelManager:
             self.status, self.detail = "error", f"Model server not found: {cmd[0]}"
             return
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        self._log = open(self.log_dir / "model-server.log", "ab")  # noqa: SIM115
-        self._log.write(f"\n=== start {time.ctime()} : {' '.join(cmd)}\n".encode())
-        self._log.flush()
-        self.proc = subprocess.Popen(cmd, stdout=self._log, stderr=subprocess.STDOUT, start_new_session=True)
+        log = open(self.log_dir / "model-server.log", "ab")  # noqa: SIM115
+        self._log = log
+        log.write(f"\n=== start {time.ctime()} : {' '.join(cmd)}\n".encode())
+        log.flush()
+        self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.status, self.detail = "loading", "Loading the model into memory…"
         self._task = asyncio.create_task(self._wait_ready())
 
