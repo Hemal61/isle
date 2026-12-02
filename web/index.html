@@ -1,80 +1,130 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>iClaude</title>
   <link rel="icon" href="/assets/logo/iclaude.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/vendor/hljs-dark.css">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/native.css">
 </head>
 <body>
+<!-- Original line icons on a 16×16 grid, 1.5 px strokes (drawn for iClaude; not SF Symbols). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6 3v10M3.5 5.5h1M3.5 7.5h1"/></symbol>
+    <symbol id="i-compose" viewBox="0 0 16 16"><path d="M8.5 2.75H4.25a1.5 1.5 0 0 0-1.5 1.5v7.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V7.5"/><path d="M12.4 1.9l1.7 1.7L8 9.7l-2.2.5.5-2.2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2L14 14"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.75 4.5a1.75 1.75 0 0 1 1.75-1.75h7a1.75 1.75 0 0 1 1.75 1.75v5a1.75 1.75 0 0 1-1.75 1.75H7.5L4.5 13.5v-2.25h0A1.75 1.75 0 0 1 2.75 9.5z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.75 4.5a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6a1.25 1.25 0 0 1-1.25 1.25H3a1.25 1.25 0 0 1-1.25-1.25z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M5.5 3.5L10 8l-4.5 4.5"/></symbol>
+    <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M6 2.75a1.25 1.25 0 0 1 2.5 0V4h3v3h1.25a1.25 1.25 0 0 1 0 2.5H11.5v3.25h-3.25V11.5a1.25 1.25 0 0 0-2.5 0v1.25H2.75v-3.25H4a1.25 1.25 0 0 0 0-2.5H2.75V4H6z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 1.75v3M10 1.75v3M4.25 4.75h7.5v2.5a3.75 3.75 0 0 1-7.5 0zM8 11v3.25"/></symbol>
+    <symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4.25C6.5 3 4.5 2.75 2.25 3v9.25c2.25-.25 4.25 0 5.75 1.25 1.5-1.25 3.5-1.5 5.75-1.25V3C11.5 2.75 9.5 3 8 4.25zM8 4.25v9.25"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5"/></symbol>
+    <symbol id="i-return" viewBox="0 0 16 16"><path d="M6 4.5L2.75 7.75 6 11"/><path d="M3 7.75h6.5a3.75 3.75 0 0 1 0 7.5H8"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 2l1.3 3.7L13 7l-3.7 1.3L8 12l-1.3-3.7L3 7l3.7-1.3zM12.5 11.5l.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.55M13 2.5v2.75h-2.75"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M14.25 8h-1.5M3.25 8h-1.5M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4M12.4 12.4l-1.05-1.05M4.65 4.65L3.6 3.6"/></symbol>
+    <symbol id="i-inspector" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M10 3v10"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 16 16"><path d="M10.5 5.5l-4.6 4.6a1.4 1.4 0 0 0 2 2l5-5a2.8 2.8 0 0 0-4-4l-5 5a4.2 4.2 0 0 0 6 6l4.1-4.1"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7.25L8 3.25l4 4"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.5"/></symbol>
+    <symbol id="i-xmark" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.25" y="5.25" width="8" height="8" rx="1.5"/><path d="M10.75 5.25V4a1.25 1.25 0 0 0-1.25-1.25H4A1.25 1.25 0 0 0 2.75 4v5.5A1.25 1.25 0 0 0 4 10.75h1.25"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.75 7.5L8 10.75l3.25-3.25M3 13.25h10"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.75v2.25M9.5 1.75v2.25M6.5 12v2.25M9.5 12v2.25M1.75 6.5h2.25M1.75 9.5h2.25M12 6.5h2.25M12 9.5h2.25"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.75l5 1.75v4.25c0 3.1-2.1 5.4-5 6.5-2.9-1.1-5-3.4-5-6.5V3.5z"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 16 16"><path d="M10.4 2.25a3.25 3.25 0 0 0-3.1 4.3L2.6 11.25a1.4 1.4 0 0 0 2 2L9.3 8.7a3.25 3.25 0 0 0 4.3-3.1l-1.85 1.85-2.25-.5-.5-2.25z"/></symbol>
+  </defs>
+</svg>
+
 <div id="app">
-  <aside id="sidebar">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true">
-        <rect x="64" y="64" width="896" height="896" rx="216" class="logo-bg"/>
-        <circle cx="512" cy="330" r="190" class="logo-glow"/>
-        <circle cx="512" cy="330" r="86" class="logo-dot"/>
-        <rect x="452" y="470" width="120" height="300" rx="60" class="logo-stem"/>
-        <path d="M372 812 Q512 884 652 812" class="logo-smile"/>
-      </svg>
-      <span class="brand-name">iClaude</span>
-      <button class="icon-btn" id="collapse-sidebar" title="Hide sidebar (⌘\)">«</button>
+  <aside id="sidebar" aria-label="Sidebar">
+    <div class="side-top pywebview-drag-region">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true">
+          <rect x="64" y="64" width="896" height="896" rx="216" class="logo-bg"/>
+          <circle cx="512" cy="330" r="190" class="logo-glow"/>
+          <circle cx="512" cy="330" r="86" class="logo-dot"/>
+          <rect x="452" y="470" width="120" height="300" rx="60" class="logo-stem"/>
+          <path d="M372 812 Q512 884 652 812" class="logo-smile"/>
+        </svg>
+        <span class="brand-name">iClaude</span>
+      </div>
+      <button class="tb-btn" id="collapse-sidebar" title="Hide Sidebar (⌃⌘S)" aria-label="Hide sidebar"><svg class="ic"><use href="#i-sidebar"/></svg></button>
+      <button class="tb-btn" id="new-chat" title="New Chat (⌘N)" aria-label="New chat"><svg class="ic"><use href="#i-compose"/></svg></button>
     </div>
-    <button class="primary wide" id="new-chat">＋ New chat</button>
-    <div class="side-section">
-      <div class="side-head"><span>Projects</span><button class="icon-btn small" id="new-project" title="New project">＋</button></div>
-      <div id="project-list"></div>
-    </div>
-    <div class="side-section grow">
-      <div class="side-head"><span>Chats</span></div>
-      <input id="chat-search" class="search" placeholder="Search chats">
-      <div id="chat-list"></div>
-    </div>
+    <label class="search-field"><svg class="ic"><use href="#i-search"/></svg>
+      <input id="chat-search" class="search" placeholder="Search" aria-label="Search chats"></label>
+
+    <nav class="source-list" aria-label="Chats and tools">
+      <section class="side-section" data-section="chats">
+        <button class="side-head" aria-expanded="true"><svg class="ic disc"><use href="#i-chevron"/></svg><span>Chats</span></button>
+        <div class="side-body"><div id="chat-list" role="list"></div></div>
+      </section>
+      <section class="side-section" data-section="projects">
+        <div class="side-head-row">
+          <button class="side-head" aria-expanded="true"><svg class="ic disc"><use href="#i-chevron"/></svg><span>Projects</span></button>
+          <button class="tb-btn small" id="new-project" title="New Project" aria-label="New project"><svg class="ic"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="side-body"><div id="project-list" role="list"></div></div>
+      </section>
+      <section class="side-section" data-section="library">
+        <button class="side-head" aria-expanded="true"><svg class="ic disc"><use href="#i-chevron"/></svg><span>Library</span></button>
+        <div class="side-body lib">
+          <button class="row" id="open-connectors"><svg class="ic"><use href="#i-puzzle"/></svg>Connectors</button>
+          <button class="row" id="open-skills"><svg class="ic"><use href="#i-book"/></svg>Skills &amp; Rules</button>
+          <button class="row" id="open-mcp"><svg class="ic"><use href="#i-plug"/></svg>MCP Servers</button>
+          <button class="row" id="open-stats"><svg class="ic"><use href="#i-chart"/></svg>Statistics</button>
+          <button class="row" id="open-bridge"><svg class="ic"><use href="#i-return"/></svg>Continue from Claude</button>
+          <button class="row" id="open-improve"><svg class="ic"><use href="#i-sparkle"/></svg>Improve iClaude</button>
+          <button class="row" id="open-updates"><svg class="ic"><use href="#i-refresh"/></svg>Claude Updates</button>
+        </div>
+      </section>
+    </nav>
+
     <div class="side-foot">
-      <button class="ghost wide" id="open-improve" title="Improve iClaude itself from a chat">✨ Improve</button>
-      <button class="ghost wide" id="open-bridge" title="Continue a conversation from Claude">↪ From Claude</button>
-      <button class="ghost wide" id="open-skills" title="Skills &amp; rules">📚 Skills</button>
-      <button class="ghost wide" id="open-connectors">🧩 Connectors</button>
-      <button class="ghost wide" id="open-mcp" title="MCP servers">🔌 MCP</button>
-      <button class="ghost wide" id="open-stats" title="Token statistics">📊 Stats</button>
-      <button class="ghost wide" id="open-updates" title="Check Claude updates">⟳ Updates</button>
-      <button class="ghost wide" id="open-settings" title="Settings &amp; memory">⚙ Settings</button>
+      <button class="row" id="open-settings" title="Settings (⌘,)"><svg class="ic"><use href="#i-gear"/></svg>Settings</button>
+      <button class="model-pill" id="model-toggle" title="Turn the model on or off">
+        <span class="light" id="model-light"></span><span id="model-label">Model</span>
+      </button>
     </div>
   </aside>
 
   <main id="main">
-    <header id="topbar">
-      <button class="icon-btn" id="show-sidebar" title="Show sidebar">☰</button>
+    <header id="topbar" class="pywebview-drag-region">
+      <button class="tb-btn" id="show-sidebar" title="Show Sidebar (⌃⌘S)" aria-label="Show sidebar"><svg class="ic"><use href="#i-sidebar"/></svg></button>
       <div class="title-wrap">
         <input id="chat-title" class="title-input" value="New chat" spellcheck="false" aria-label="Chat title">
         <div class="meta-row">
-          <button class="workdir" id="workdir" title="Working folder: tools can only act here unless you approve"></button>
-          <button class="rules-chip hidden" id="rules-chip" title="Rules that apply to this chat"></button>
+          <button class="workdir" id="workdir" aria-label="Working folder" title="Working folder: tools can only act here unless you approve"></button>
+          <button class="rules-chip hidden" id="rules-chip" aria-label="Rules for this chat" title="Rules that apply to this chat"></button>
         </div>
       </div>
       <div class="top-actions">
-        <button class="model-chip" id="model-chip" title="Choose the model for this chat"><span class="fit-dot" id="model-chip-dot"></span><span id="model-chip-label">Model</span> ▾</button>
-        <select id="mode" title="Permission mode">
-          <option value="ask">Ask every time</option>
-          <option value="auto">Auto in folder</option>
-          <option value="readonly">Read-only</option>
+        <button class="popup-btn model-chip" id="model-chip" title="Choose the model for this chat" aria-haspopup="dialog">
+          <svg class="ic"><use href="#i-cpu"/></svg><span class="fit-dot" id="model-chip-dot"></span><span id="model-chip-label">Model</span>
+        </button>
+        <select id="mode" class="popup" title="Permission mode" aria-label="Permission mode">
+          <option value="ask">Ask Every Time</option>
+          <option value="auto">Auto in Folder</option>
+          <option value="readonly">Read-Only</option>
         </select>
         <div class="ctx-pop hidden" id="ctx-pop" role="tooltip"></div>
-        <button class="ring-btn" id="ctx-ring" aria-describedby="ctx-pop" title="Context usage">
+        <button class="ring-btn" id="ctx-ring" aria-label="Context usage" aria-describedby="ctx-pop" title="Context usage">
           <svg viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="15"/><circle class="ring-fill" id="ring-fill" cx="18" cy="18" r="15"/></svg>
           <span id="ring-label">0%</span>
         </button>
-        <button class="ghost" id="refresh" title="Clear the context but keep the system prompt and memory">↻<span class="lbl"> Refresh</span></button>
-        <button class="model-pill" id="model-toggle" title="Turn the model on or off">
-          <span class="light" id="model-light"></span><span id="model-label">Model</span>
-        </button>
-        <button class="icon-btn" id="toggle-artifacts" title="Artifacts (⌘.)">▦</button>
+        <button class="tb-btn" id="refresh" title="Refresh context: start clean, keep memory and rules (⇧⌘K)" aria-label="Refresh context"><svg class="ic"><use href="#i-refresh"/></svg></button>
+        <button class="tb-btn" id="toggle-artifacts" title="Show Artifacts (⌥⌘I)" aria-label="Show artifacts"><svg class="ic"><use href="#i-inspector"/></svg></button>
       </div>
     </header>
 
-    <section id="chat-scroll">
+    <section id="chat-scroll" aria-live="polite">
       <div id="empty" class="empty">
         <svg class="logo big" viewBox="0 0 1024 1024" aria-hidden="true">
           <rect x="64" y="64" width="896" height="896" rx="216" class="logo-bg"/>
@@ -99,43 +149,43 @@
       <div id="notice" class="hidden" role="status"></div>
       <div id="self-bar" class="hidden"></div>
       <div id="mem-warning" class="hidden" role="alert"></div>
-      <div id="status-line" class="hidden"></div>
+      <div id="status-line" class="hidden" role="status"></div>
       <div id="composer">
         <div id="attach-list"></div>
-        <textarea id="input" rows="1" placeholder="Message iClaude…  (Enter to send, Shift+Enter for a new line)"></textarea>
+        <textarea id="input" rows="1" placeholder="Message iClaude" aria-label="Message"></textarea>
         <div class="composer-row">
-          <label class="icon-btn" title="Attach files">📎<input type="file" id="file-input" multiple hidden></label>
-          <select id="effort" class="effort" title="Effort: how hard iClaude works on this chat" aria-label="Effort">
-            <option value="low">Low effort</option>
-            <option value="medium">Medium effort</option>
-            <option value="high">High effort</option>
-            <option value="max">Max effort</option>
+          <label class="tb-btn" title="Attach Files (⌘O)" aria-label="Attach files"><svg class="ic"><use href="#i-paperclip"/></svg><input type="file" id="file-input" multiple hidden></label>
+          <div class="segmented" id="effort-seg" role="radiogroup" aria-label="Effort">
+            <button role="radio" data-v="low">Low</button><button role="radio" data-v="medium">Medium</button><button role="radio" data-v="high">High</button><button role="radio" data-v="max">Max</button>
+          </div>
+          <select id="effort" class="hidden" aria-hidden="true" tabindex="-1">
+            <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="max">Max</option>
           </select>
           <span class="muted small" id="hint"></span>
-          <button class="primary" id="send">Send ↑</button>
-          <button class="danger hidden" id="stop">■ Stop</button>
+          <button class="send-btn" id="send" title="Send (Return)" aria-label="Send"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+          <button class="send-btn stop hidden" id="stop" title="Stop (⌘.)" aria-label="Stop"><svg class="ic"><use href="#i-stop"/></svg></button>
         </div>
       </div>
     </div>
   </main>
 
-  <aside id="artifacts" class="hidden">
-    <div class="art-head">
-      <select id="art-select"></select>
-      <div class="art-tabs">
+  <aside id="artifacts" class="hidden" aria-label="Artifacts inspector">
+    <div class="art-head pywebview-drag-region">
+      <select id="art-select" class="popup" aria-label="Artifact"></select>
+      <div class="art-tabs segmented">
         <button data-view="code" class="tab active">Code</button>
         <button data-view="preview" class="tab">Preview</button>
       </div>
-      <button class="icon-btn small" id="art-copy" title="Copy">⧉</button>
-      <button class="icon-btn small" id="art-download" title="Download">⤓</button>
-      <button class="icon-btn small" id="art-close" title="Close">✕</button>
+      <button class="tb-btn small" id="art-copy" title="Copy" aria-label="Copy"><svg class="ic"><use href="#i-copy"/></svg></button>
+      <button class="tb-btn small" id="art-download" title="Download" aria-label="Download"><svg class="ic"><use href="#i-download"/></svg></button>
+      <button class="tb-btn small" id="art-close" title="Close" aria-label="Close artifacts"><svg class="ic"><use href="#i-xmark"/></svg></button>
     </div>
     <div id="art-body"><p class="muted pad">Code blocks and files from this chat appear here.</p></div>
   </aside>
 </div>
 
-<dialog id="modal">
-  <div class="modal-head"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-close">✕</button></div>
+<dialog id="modal" aria-labelledby="modal-title">
+  <div class="modal-head"><h2 id="modal-title"></h2><button class="tb-btn" id="modal-close" aria-label="Close"><svg class="ic"><use href="#i-xmark"/></svg></button></div>
   <div id="modal-body"></div>
 </dialog>
 

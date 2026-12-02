@@ -12,6 +12,14 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const kid of kids.flat()) if (kid !== null && kid !== undefined) n.append(kid.nodeType ? kid : String(kid));
   return n;
 };
+/* In iClaude's own window (?native=1) the page lays out around the Mac traffic lights. */
+(() => {
+  try {
+    if (new URLSearchParams(location.search).get("native") === "1") sessionStorage.setItem("iclaude-native", "1");
+    if (sessionStorage.getItem("iclaude-native") === "1") document.documentElement.classList.add("native");
+  } catch {}
+})();
+
 /* The launcher opens this page with a one-time token in the URL fragment (#t=...).
    Browsers never send fragments to servers; we keep it for this tab only and remove it from the URL. */
 const TOKEN = (() => {
@@ -988,7 +996,11 @@ const EFFORT_HELP = {
 function showEffort() {
   const v = (S.chat && S.chat.effort) || S.defaultEffort || "medium";
   $("#effort").value = v;
-  $("#effort").title = EFFORT_HELP[v];
+  for (const b of document.querySelectorAll("#effort-seg button")) {
+    b.setAttribute("aria-checked", String(b.dataset.v === v));
+    b.tabIndex = b.dataset.v === v ? 0 : -1;
+    b.title = EFFORT_HELP[b.dataset.v];
+  }
 }
 
 /* ---------------------------------------------------------------- models */
@@ -1104,10 +1116,11 @@ async function openModels() {
   }
   ctxSel.value = String(chatCtx && CONTEXTS.includes(chatCtx) ? chatCtx : 32768);
   ctxSel.onchange = refresh;
-  modal("Models",
+  modal("Model",
     el("div", { class: "small muted" }, "Pick the model for this chat. iClaude checks it fits in memory before loading, and never touches another app's model."),
     el("div", { class: "row" }, el("label", { class: "small" }, "Context size "), ctxSel),
     msg, body);
+  asPopover($("#model-chip"));
   await refresh();
   const timer = setInterval(() => { if (!$("#modal").open || !document.contains(body)) { clearInterval(timer); return; } if (data && data.download && data.download.status === "downloading") refresh(); }, 2000);
 }
@@ -1212,49 +1225,136 @@ async function pollStatus() {
 
 /* ---------------------------------------------------------------- modals */
 function modal(title, ...content) {
+  const dlg = $("#modal");
+  dlg.classList.remove("popover", "settings-window");
   $("#modal-title").textContent = title;
   const body = $("#modal-body");
   body.innerHTML = "";
   body.append(...content.filter((c) => c !== null && c !== undefined && c !== false));
   if (!$("#modal").open) $("#modal").showModal();
 }
-async function openSettings() {
-  const settings = await api("/api/settings");
-  const status = await api("/api/status");
-  const mem = await api("/api/memory");
-  const projectId = S.chat && S.chat.project_id;
-  const pmem = projectId ? await api(`/api/memory?project_id=${projectId}`) : null;
-  const cfg = el("textarea", { spellcheck: "false" }); cfg.value = JSON.stringify(settings, null, 2);
-  const g = el("textarea", { spellcheck: "false", placeholder: "Facts iClaude should always know about you." }); g.value = mem.text;
-  const p = pmem ? el("textarea", { spellcheck: "false" }) : null; if (p) p.value = pmem.text;
-  const msg = el("div", { class: "small muted" });
-  const theme = document.documentElement.dataset.theme;
-  modal("Settings & memory",
-    el("div", { class: "row" },
-      el("button", { onclick: () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark") }, "Toggle light/dark"),
-      el("span", { class: "small muted" }, `Theme: ${theme}. Data folder: ${status.data_dir}`)),
-    el("h3", {}, "Global memory"), g,
-    p ? el("h3", {}, "Project memory") : null, p,
-    el("button", { class: "primary", onclick: async () => {
-      await api("/api/memory", { method: "PUT", body: { text: g.value } });
-      if (p) await api(`/api/memory?project_id=${projectId}`, { method: "PUT", body: { text: p.value } });
-      msg.textContent = "Memory saved.";
-    } }, "Save memory"),
-    el("h3", {}, "Skills"),
-    el("div", { class: "small" }, status.skills.length ? status.skills.map((s) => `• ${s.name}: ${s.description}`).join("\n") : "No skills yet. Add .md files to the skills folder in your data folder."),
-    el("h3", {}, "MCP servers"),
-    el("div", { class: "row" },
-      el("span", { class: "small" }, status.mcp.length ? `${status.mcp.filter((m) => m.status === "connected").length} of ${status.mcp.length} connected.` : "None yet."),
-      el("button", { onclick: openMCP }, "Manage MCP servers")),
-    el("h3", {}, "Configuration (model, permissions, MCP, update sources)"), cfg,
-    el("button", { class: "primary", onclick: async () => {
-      try { await api("/api/settings", { method: "PUT", body: JSON.parse(cfg.value) }); msg.textContent = "Settings saved."; pollStatus(); }
-      catch (e) { msg.textContent = "Could not save: " + e.message; }
-    } }, "Save settings"),
-    ...(await selfHistorySection()),
-    ...(await sharingSection()),
-    el("button", { class: "danger", onclick: () => { if (confirm("Quit iClaude and stop the model?")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">iClaude has quit. You can close this tab.</p>'; }); } }, "Quit iClaude"),
-    msg);
+/* Show the open sheet as a popover under a toolbar button (the model picker). */
+function asPopover(anchor) {
+  const dlg = $("#modal"), r = anchor.getBoundingClientRect();
+  dlg.classList.add("popover");
+  const w = Math.min(560, window.innerWidth * 0.92);
+  dlg.style.setProperty("--pop-top", `${r.bottom + 6}px`);
+  dlg.style.setProperty("--pop-left", `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`);
+}
+async function openSettings(tab = "general") {
+  const [settings, status] = await Promise.all([api("/api/settings"), api("/api/status")]);
+  const msg = el("div", { class: "small muted", role: "status" });
+  const say = (t) => { msg.textContent = t; };
+  const save = async (patch, done = "Saved.") => {
+    try { await api("/api/settings", { method: "PUT", body: { ...settings, ...patch } }); Object.assign(settings, patch); say(done); pollStatus(); }
+    catch (e) { say("Couldn't save: " + e.message); }
+  };
+  const segmented = (options, value, onPick, label) => {
+    const box = el("div", { class: "segmented", role: "radiogroup", "aria-label": label });
+    for (const [v, text] of options) {
+      const b = el("button", { role: "radio", "aria-checked": String(v === value), onclick: () => {
+        box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); onPick(v);
+      } }, text);
+      box.append(b);
+    }
+    return box;
+  };
+  const panes = {
+    async general() {
+      const mem = await api("/api/memory");
+      const projectId = S.chat && S.chat.project_id;
+      const pmem = projectId ? await api(`/api/memory?project_id=${projectId}`) : null;
+      const g = el("textarea", { class: "short", spellcheck: "false", placeholder: "Facts iClaude should always know about you." }); g.value = mem.text;
+      const p = pmem ? el("textarea", { class: "short", spellcheck: "false" }) : null; if (p) p.value = pmem.text;
+      return [
+        el("div", { class: "form-row" },
+          el("label", {}, "Appearance:"), segmented([["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]], currentTheme(), setTheme, "Appearance"),
+          el("label", {}, "Default effort:"), segmented([["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]], settings.default_effort || "medium", (v) => { S.defaultEffort = v; save({ default_effort: v }); showEffort(); }, "Default effort"),
+          el("label", {}, "Data folder:"), el("span", { class: "small mcp-target" }, status.data_dir)),
+        el("h3", {}, "Memory"), el("div", { class: "small muted" }, "Facts iClaude always knows. It can add to them with the remember tool."),
+        g, p ? el("div", { class: "small muted" }, "This project only:") : null, p,
+        el("div", { class: "row" }, el("button", { onclick: async () => {
+          await api("/api/memory", { method: "PUT", body: { text: g.value } });
+          if (p) await api(`/api/memory?project_id=${projectId}`, { method: "PUT", body: { text: p.value } });
+          say("Memory saved.");
+        } }, "Save Memory"), el("span", { class: "spacer", style: "flex:1" }),
+          el("button", { class: "danger", onclick: () => { if (confirm("Quit iClaude? Models iClaude started are stopped; other apps are left alone.")) api("/api/quit", { method: "POST" }).then(() => { document.body.innerHTML = '<p class="pad">iClaude has quit.</p>'; }); } }, "Quit iClaude")),
+      ];
+    },
+    async models() {
+      const idle = el("input", { type: "text", value: String(settings.idle_unload_minutes ?? 10), style: "width:60px", "aria-label": "Minutes" });
+      const routing = el("textarea", { spellcheck: "false", "aria-label": "Auto routing" }); routing.value = JSON.stringify(settings.auto_routing || {}, null, 2);
+      return [
+        el("div", { class: "form-row" },
+          el("label", {}, "Default model:"), el("div", { class: "row" }, el("span", {}, (settings.default_model || "auto") === "auto" ? "Auto" : shortModel(settings.default_model)), el("button", { onclick: () => { $("#modal").close(); openModels(); } }, "Choose…")),
+          el("label", {}, "Unload idle models after:"), el("div", { class: "row" }, idle, el("span", {}, "minutes"), el("button", { onclick: () => save({ idle_unload_minutes: Math.max(1, +idle.value || 10) }) }, "Apply"))),
+        el("h3", {}, "Auto routing"),
+        el("div", { class: "small muted" }, "Overrides for Auto mode's rules, model traits and switch penalty (JSON). Leave {} for the defaults."),
+        routing,
+        el("div", { class: "row" }, el("button", { onclick: () => { try { save({ auto_routing: JSON.parse(routing.value || "{}") }, "Routing saved."); } catch (e) { say("That isn't valid JSON: " + e.message); } } }, "Save Routing")),
+      ];
+    },
+    async connectors() {
+      return [
+        el("div", { class: "small muted" }, "Tools from MCP servers, skills and rules."),
+        el("div", { class: "form-row" },
+          el("label", {}, "MCP servers:"), el("span", {}, status.mcp.length ? `${status.mcp.filter((m) => m.status === "connected").length} of ${status.mcp.length} connected` : "None yet"),
+          el("label", {}, "Skills:"), el("span", {}, `${status.skills.length} enabled`)),
+        el("div", { class: "row" },
+          el("button", { onclick: () => { $("#modal").close(); openConnectors(); } }, "Connectors…"),
+          el("button", { onclick: () => { $("#modal").close(); openMCP(); } }, "MCP Servers…"),
+          el("button", { onclick: () => { $("#modal").close(); openSkills(); } }, "Skills & Rules…")),
+      ];
+    },
+    async privacy() {
+      const mode = el("select", { class: "popup", "aria-label": "Default permission mode" },
+        el("option", { value: "ask" }, "Ask Every Time"), el("option", { value: "auto" }, "Auto in Folder"), el("option", { value: "readonly" }, "Read-Only"));
+      mode.value = settings.default_permission_mode || "ask";
+      mode.onchange = () => save({ default_permission_mode: mode.value });
+      return [
+        el("div", { class: "form-row" },
+          el("label", {}, "New chats start in:"), mode,
+          el("label", {}, "Destructive actions:"), el("span", {}, "Always ask (can't be turned off)"),
+          el("label", {}, "Secrets:"), el("span", {}, "Stored in your macOS Keychain")),
+        el("div", { class: "small muted" }, "Everything stays on this Mac unless you use something that's online: downloads, remote connectors, the MCP Registry search or Claude updates."),
+        ...(await sharingSection()),
+        ...(await selfHistorySection()),
+      ];
+    },
+    async advanced() {
+      const cfg = el("textarea", { spellcheck: "false", "aria-label": "Configuration" }); cfg.value = JSON.stringify(settings, null, 2);
+      return [
+        el("div", { class: "small muted" }, "The full configuration (secrets are shown as ••••••)."),
+        cfg,
+        el("div", { class: "row" },
+          el("button", { onclick: async () => { try { await api("/api/settings", { method: "PUT", body: JSON.parse(cfg.value) }); say("Settings saved."); pollStatus(); } catch (e) { say("Couldn't save: " + e.message); } } }, "Save Configuration"),
+          el("button", { onclick: () => { $("#modal").close(); openUpdates(); } }, "Check Claude Updates…")),
+      ];
+    },
+  };
+  const TABS = [["general", "General", "i-gear"], ["models", "Models", "i-cpu"], ["connectors", "Connectors", "i-puzzle"], ["privacy", "Privacy & Security", "i-shield"], ["advanced", "Advanced", "i-wrench"]];
+  const bar = el("div", { class: "settings-tabs", role: "tablist", "aria-label": "Settings" });
+  const pane = el("div", { class: "settings-pane", role: "tabpanel" });
+  const show = async (k) => {
+    bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.k === k)));
+    pane.replaceChildren(...(await panes[k]()).filter(Boolean));
+    $("#modal-title").textContent = TABS.find((t) => t[0] === k)[1];
+  };
+  for (const [k, label, icon] of TABS) {
+    const b = el("button", { role: "tab", "data-k": k, onclick: () => show(k) });
+    b.innerHTML = `<svg class="ic"><use href="#${icon}"/></svg>`;
+    b.append(label);
+    bar.append(b);
+  }
+  bar.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const keys = TABS.map((t) => t[0]), cur = keys.indexOf(bar.querySelector('[aria-selected="true"]').dataset.k);
+    const next = keys[(cur + (e.key === "ArrowRight" ? 1 : keys.length - 1)) % keys.length];
+    show(next); bar.querySelector(`[data-k="${next}"]`).focus();
+  });
+  modal("Settings", bar, pane, msg);
+  $("#modal").classList.add("settings-window");
+  await show(tab);
 }
 async function openUpdates() {
   const list = el("div", { class: "row", style: "flex-direction:column;align-items:stretch" });
@@ -1509,9 +1609,11 @@ async function openMCP() {
   const timer = setInterval(() => { if (!$("#modal").open || !document.contains(list)) { clearInterval(timer); return; } refresh(); }, 2000);
 }
 function setTheme(t) {
-  document.documentElement.dataset.theme = t;
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  else { delete document.documentElement.dataset.theme; t = "auto"; }  // follow macOS
   try { localStorage.setItem("iclaude-theme", t); } catch {}
 }
+function currentTheme() { return document.documentElement.dataset.theme || "auto"; }
 
 /* ---------------------------------------------------------------- attachments */
 async function uploadFiles(files) {
@@ -1616,7 +1718,7 @@ function bind() {
   };
   $("#collapse-sidebar").onclick = () => $("#app").classList.add("no-sidebar");
   $("#show-sidebar").onclick = () => $("#app").classList.remove("no-sidebar");
-  $("#open-settings").onclick = openSettings;
+  $("#open-settings").onclick = () => openSettings();
   $("#open-updates").onclick = openUpdates;
   $("#open-mcp").onclick = openMCP;
   $("#open-connectors").onclick = openConnectors;
@@ -1642,16 +1744,63 @@ function bind() {
   const main = $("#main");
   main.addEventListener("dragover", (e) => e.preventDefault());
   main.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files.length) uploadFiles([...e.dataTransfer.files]); });
+  // Mac shortcuts (the native menu bar sends the same commands)
   document.addEventListener("keydown", (e) => {
-    if (e.metaKey && e.key === "k") { e.preventDefault(); newChat(); }
-    if (e.metaKey && e.key === "\\") { e.preventDefault(); $("#app").classList.toggle("no-sidebar"); }
-    if (e.metaKey && e.key === ".") { e.preventDefault(); $("#toggle-artifacts").click(); }
-    if (e.key === "Escape" && S.running) $("#stop").click();
+    if (!e.metaKey) { if (e.key === "Escape" && S.running) $("#stop").click(); return; }
+    const k = e.key.toLowerCase();
+    const cmd =
+      k === "n" && !e.shiftKey ? "new-chat" : k === "k" && !e.shiftKey ? "new-chat" : k === "k" && e.shiftKey ? "refresh" :
+      k === "," ? "settings" : k === "." ? "stop" : k === "o" ? "attach" : k === "f" && !e.ctrlKey ? "find" :
+      (k === "s" && e.ctrlKey) || k === "\\" ? "toggle-sidebar" : k === "i" && e.altKey ? "toggle-artifacts" :
+      (e.key === "[" || e.key === "{") && e.shiftKey ? "prev-chat" : (e.key === "]" || e.key === "}") && e.shiftKey ? "next-chat" :
+      k === "m" && e.shiftKey ? "models" : k === "t" && e.shiftKey ? "stats" : null;
+    if (cmd) { e.preventDefault(); iclaudeCommand(cmd); }
   });
+  // effort: segmented control with arrow keys
+  const seg = $("#effort-seg");
+  seg.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $("#effort").value = b.dataset.v; $("#effort").dispatchEvent(new Event("change")); });
+  seg.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const vals = ["low", "medium", "high", "max"], i = vals.indexOf($("#effort").value);
+    const v = vals[Math.max(0, Math.min(3, i + (e.key === "ArrowRight" ? 1 : -1)))];
+    $("#effort").value = v; $("#effort").dispatchEvent(new Event("change")); setTimeout(() => seg.querySelector(`[data-v="${v}"]`).focus(), 50);
+  });
+  // collapsible sidebar sections (remembered)
+  for (const sec of document.querySelectorAll(".side-section")) {
+    const key = "iclaude-collapsed-" + sec.dataset.section, head = $(".side-head", sec);
+    const set = (c) => { sec.classList.toggle("collapsed", c); head.setAttribute("aria-expanded", String(!c)); try { localStorage.setItem(key, c ? "1" : ""); } catch {} };
+    try { if (localStorage.getItem(key) === "1") set(true); } catch {}
+    head.addEventListener("click", () => set(!sec.classList.contains("collapsed")));
+  }
 }
 
+/* One entry point for menu-bar commands (native app) and keyboard shortcuts (anywhere). */
+function iclaudeCommand(cmd) {
+  const chats = S.chats.map((c) => c.id), at = S.chat ? chats.indexOf(S.chat.id) : -1;
+  const actions = {
+    "new-chat": () => newChat(),
+    "attach": () => $("#file-input").click(),
+    "from-claude": () => openBridge(),
+    "find": () => { $("#app").classList.remove("no-sidebar"); $("#chat-search").focus(); },
+    "toggle-sidebar": () => $("#app").classList.toggle("no-sidebar"),
+    "toggle-artifacts": () => $("#toggle-artifacts").click(),
+    "prev-chat": () => { if (chats.length) loadChat(chats[Math.max(0, at - 1)]); },
+    "next-chat": () => { if (chats.length) loadChat(chats[Math.min(chats.length - 1, at + 1)]); },
+    "models": () => openModels(),
+    "stats": () => openStats(),
+    "stop": () => { if (S.running) $("#stop").click(); },
+    "refresh": () => $("#refresh").click(),
+    "connectors": () => openConnectors(),
+    "skills": () => openSkills(),
+    "improve": () => openImprove(),
+    "settings": () => openSettings(),
+  };
+  (actions[cmd] || (() => {}))();
+}
+window.iclaudeCommand = iclaudeCommand;
+
 (async function init() {
-  try { const t = localStorage.getItem("iclaude-theme"); if (t) setTheme(t); } catch {}
+  try { setTheme(localStorage.getItem("iclaude-theme") || "auto"); } catch {}
   try { await api("/api/session", { method: "POST" }); } // sets a same-site cookie for previews
   catch {
     document.body.innerHTML = '<p class="pad">This page needs to be opened from the iClaude app icon. (It protects iClaude from other web pages.)</p>';
