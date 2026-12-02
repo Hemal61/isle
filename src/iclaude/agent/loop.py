@@ -130,6 +130,9 @@ class Agent:
         if self.effort.max_steps:
             self.cfg = self.cfg.model_copy(update={"max_steps": self.effort.max_steps})
         self.subagents_used = 0
+        self.route_label = ""  # e.g. "Auto → Qwen3.6-35B (tool-heavy task)", shown under each reply
+        # Auto mode: an async function giving (provider, release) for a subagent's model
+        self.pick_subagent: Callable[[str], Awaitable[tuple[Provider, Callable[[], None]]]] | None = None
         self.services = services or AgentServices()
         self.emit = emit or _noop_emit
         self.ask_permission = ask_permission or _deny_all
@@ -359,6 +362,8 @@ class Agent:
                     comp.text = ""
 
             assistant: dict[str, Any] = {"role": "assistant", "content": comp.text}
+            if self.route_label:
+                assistant["via"] = self.route_label
             if comp.thinking:
                 assistant["thinking"] = comp.thinking
             if calls:
@@ -700,8 +705,15 @@ class Agent:
             if ev["type"] in ("tool_call", "tool_result", "status", "usage", "model_call", "compacted"):
                 await self.emit({"type": "subagent", "parent": parent_id, "event": ev})
 
+        provider, release = self.provider, None
+        if self.pick_subagent is not None:
+            try:
+                provider, release = await self.pick_subagent(task)
+            except Exception as e:  # no room or no model: the main model does it
+                await self.emit({"type": "status", "text": f"Subagent uses the main model ({e})."})
+                provider, release = self.provider, None
         sub = Agent(
-            self.provider,
+            provider,
             allowed,
             self.cfg,
             AgentServices(
@@ -730,7 +742,11 @@ class Agent:
             mode=parent_conv.mode if allow_changes else "readonly",
             project_id=parent_conv.project_id,
         )
-        answer = await sub.run(conv, task)
+        try:
+            answer = await sub.run(conv, task)
+        finally:
+            if release is not None:
+                release()
         steps = sum(1 for m in conv.messages if m["role"] == "assistant")
         return f"Subagent finished in {steps} steps.\n\n{answer or '(no summary returned)'}"
 

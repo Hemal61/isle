@@ -189,10 +189,12 @@ class Settings(BaseModel):
     models: list[ModelConfig] = Field(default_factory=list)  # extra saved providers to switch between
     agent: AgentConfig = Field(default_factory=AgentConfig)
     default_permission_mode: PermissionMode = "ask"
-    default_model: str = ""  # model id for new chats ("" = the model above)
+    default_model: str = ""  # model id for new chats ("" or "auto" = Auto: picked per task)
     default_context: int = 0  # context for new chats (0 = the model's context_window)
     default_effort: str = "medium"
     disabled_skills: list[str] = Field(default_factory=list)
+    auto_routing: dict[str, Any] = Field(default_factory=dict)  # overrides for router.DEFAULT_CONFIG
+    idle_unload_minutes: float = 10  # unload iClaude's own idle models after this long
     # Saved as "mcpServers", the key other AI apps use. The old "mcp_servers" key is still read.
     mcp_servers: dict[str, MCPServerConfig] = Field(
         default_factory=dict,

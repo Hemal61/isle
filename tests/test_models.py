@@ -149,21 +149,29 @@ def test_other_models_run_in_icaudes_own_server_never_on_8080(paths: Paths) -> N
     assert served.manage is False and served.base_url.endswith(":11434/v1")
 
 
-async def test_red_preflight_blocks_the_swap_without_stopping_anything(paths: Paths) -> None:
+async def test_red_preflight_blocks_the_load_without_stopping_anything(paths: Paths) -> None:
+    from iclaude.pool import PoolError
+
     rt = make_rt(paths)
     big = "mlx-community/Huge-4bit"
     rt.known_models[big] = LocalModel(big, "Huge", "hf", weights=45 * GB, kv=KVParams(12, 2, 256))
     pt = ModelProcess(1, 15 * GB, "mlx_lm", "mlx-community/Qwen3.8-27B-4bit", 8080)
     rt.read_memory = lambda: mem(available=40, servers=[pt])
-    before = rt.model
     said: list[str] = []
 
     async def say(t: str) -> None:
         said.append(t)
 
-    problem = await rt.ensure_model(rt.model_cfg_for(chat_with(big)), say)
-    assert problem and problem.startswith("Needs ~")
-    assert rt.model is before and rt.model.status == "off" and not said
+    started: list[str] = []
+    rt._make_manager = lambda cfg: started.append(cfg.model)  # type: ignore[method-assign]
+    rt.pool.make_manager = rt._make_manager
+    try:
+        await rt.pool.acquire(big, 32768, lambda port: rt.cfg_for_model(big, 32768, port), say)
+    except PoolError as e:
+        assert str(e).startswith("Needs ~")
+    else:
+        raise AssertionError("should not load")
+    assert started == [] and not rt.pool.slots and not said
 
 
 async def test_model_manager_refuses_another_apps_different_model(paths: Paths, monkeypatch) -> None:

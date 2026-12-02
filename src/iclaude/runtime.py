@@ -7,7 +7,7 @@ import contextlib
 import os
 import sys
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,9 @@ from .mcp_import import Found, for_adding, unmask
 from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
 from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, scan_local
+from .pool import ModelPool, PoolError, short
 from .providers import OpenAICompatProvider, Provider
+from .router import Candidate, Route, Task, route, traits_for
 from .rules import Rules
 from .secrets_store import SecretStore, default_store
 from .selfupdate import SelfUpdater
@@ -41,6 +43,31 @@ def discovery_client() -> httpx.AsyncClient:
 
 
 BUNDLED_SKILLS = APP_DIR / "skills"
+
+
+def _port_free(port: int) -> bool:
+    import socket
+
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) != 0
+
+
+class ReadyManager:
+    """Stands in for a model server when none is managed (tests, --no-model)."""
+
+    def __init__(self, cfg: ModelConfig) -> None:
+        self.cfg = cfg
+        self.status, self.detail, self.shared = "off", "", False
+
+    async def start(self) -> None:
+        self.status = "ready"
+
+    async def stop(self) -> None:
+        self.status = "off"
+
+    def own_pid(self) -> int | None:
+        return None
 
 
 @dataclass
@@ -97,7 +124,16 @@ class Runtime:
         self.downloader = Downloader(hub, paths.logs)
         self.memory_state: dict[str, Any] = {"pressure": "normal"}
         self._mem_task: asyncio.Task[None] | None = None
-        self._swap_lock = asyncio.Lock()
+        self.pool = ModelPool(
+            self._make_manager,
+            lambda: self.read_memory(),
+            self._pool_fit,
+            first_port=settings.model.swap_port,
+            idle_minutes=settings.idle_unload_minutes,
+            port_free=_port_free,
+        )
+        self._reap_task: asyncio.Task[None] | None = None
+        self.provider_factory: Callable[[ModelConfig], Provider] = OpenAICompatProvider
 
     # ---------------------------------------------------------------- lifecycle
     async def startup(self) -> None:
@@ -107,6 +143,7 @@ class Runtime:
         self._backup_task = asyncio.create_task(self._backup_every(30 * 60))
         # MCP servers connect in the background so a slow one never holds up the app.
         self._mcp_task = asyncio.create_task(self.mcp.start_all())
+        self._reap_task = asyncio.create_task(self._reap_every(30))
         if self.manage_model:
             self._mem_task = asyncio.create_task(self._watch_memory())
             await self.model.start()
@@ -124,6 +161,10 @@ class Runtime:
             self._mcp_task.cancel()
         if self._mem_task:
             self._mem_task.cancel()
+        if self._reap_task:
+            self._reap_task.cancel()
+        with contextlib.suppress(Exception):
+            await self.pool.stop_all()  # only iClaude's own servers; shared ones are left alone
         self.downloader.cancel()
         await self.mcp.stop_all()
         if self.manage_model:
@@ -280,6 +321,13 @@ class Runtime:
         while True:
             with contextlib.suppress(Exception):
                 snap = await asyncio.to_thread(self.read_memory)
+                if snap.pressure != "normal":
+                    gone = await self.pool.unload_idle_all()
+                    if gone:
+                        self.notice = (
+                            "macOS was short of memory, so iClaude unloaded idle models: "
+                            + ", ".join(short(m) for m in gone)
+                        )
                 self.memory_state = {
                     "pressure": snap.pressure,
                     "available_gb": round(snap.available / 2**30, 1),
@@ -287,8 +335,14 @@ class Runtime:
                 }
             await asyncio.sleep(5)
 
+    def is_auto(self, chat: Chat | None) -> bool:
+        chosen = (chat.model if chat else "") or self.settings.default_model
+        return chosen in ("", "auto")
+
     def model_id_for(self, chat: Chat | None) -> str:
-        return (chat.model if chat else "") or self.settings.default_model or self.settings.model.model
+        """The model a chat is set to (for Auto: the configured model, used for previews)."""
+        chosen = (chat.model if chat else "") or self.settings.default_model
+        return self.settings.model.model if chosen in ("", "auto") else chosen
 
     def context_for(self, chat: Chat | None) -> int:
         return (
@@ -298,10 +352,13 @@ class Runtime:
         )
 
     def model_cfg_for(self, chat: Chat | None) -> ModelConfig:
-        """The model a chat runs on. The configured model keeps its own settings; any other one
-        either comes from an app that already serves it, or runs in iClaude's own server."""
+        """The model a chat is set to (for Auto, the configured default)."""
+        return self.cfg_for_model(self.model_id_for(chat), self.context_for(chat))
+
+    def cfg_for_model(self, want: str, ctx: int, port: int | None = None) -> ModelConfig:
+        """How to run a model. The configured model keeps its own settings; any other one either
+        comes from an app that already serves it, or runs in iClaude's own server on ``port``."""
         base = self.settings.model
-        want, ctx = self.model_id_for(chat), self.context_for(chat)
         if want == base.model:
             return base.model_copy(update={"context_window": ctx})
         lm = self.known_models.get(want)
@@ -317,7 +374,7 @@ class Runtime:
                 }
             )
         path = lm.path if lm is not None and lm.source == "lmstudio" else want
-        port = base.swap_port
+        port = port or base.swap_port
         command = [base.server_bin, "--model", path, "--host", "127.0.0.1", "--port", str(port)]
         sees = any(c.repo == want and c.vision for c in CATALOG) and vision_available()
         if sees:
@@ -384,43 +441,103 @@ class Runtime:
             return fit.message
         return None
 
-    async def ensure_model(self, cfg: ModelConfig, say: Callable[[str], Awaitable[None]]) -> str | None:
-        """Make sure ``cfg``'s model is loaded and ready. Returns an error message, or None."""
+    # ------------------------------------------------------------- the pool
+    def _make_manager(self, cfg: ModelConfig) -> Any:
         if self._fixed_provider is not None or not self.manage_model:
+            return ReadyManager(cfg)
+        return ModelManager(cfg, self.paths.logs)
+
+    def _pool_fit(
+        self, model: str, ctx: int, mem: MemorySnapshot, pids: tuple[int, ...], rss: int
+    ) -> Fit | None:
+        if self._fixed_provider is not None or not self.manage_model:
+            return None  # tests and "--no-model": nothing real is loaded
+        facts = self.model_facts(model)
+        if facts is None:
             return None
-        async with self._swap_lock:
-            cur = self.model.cfg
-            same = cur.model == cfg.model and cur.base_url == cfg.base_url
-            if not same or self.model.status in ("off", "error"):
-                busy = [cid for cid, r in self.runs.items() if r.model_key and r.model_key != cfg.model]
-                if not same and busy:
-                    return (
-                        "Another chat is still running on a different model. Wait for it, or stop it, first."
-                    )
-                problem = await asyncio.to_thread(self.preflight, cfg)
-                if problem:
-                    return problem
-                if not same:
-                    await say(f"Switching model to {cfg.name}…")
-                    await self.model.stop()  # only ever stops iClaude's own server
-                    self.model = ModelManager(cfg, self.paths.logs)
-                    self.provider = OpenAICompatProvider(cfg)
-                await self.model.start()
-        waited = 0
-        while self.model.status == "loading":
-            if waited % 10 == 0:
-                await say(f"Loading {cfg.name} into memory… ({waited}s)")
-            await asyncio.sleep(1)
-            waited += 1
-        if self.model.status != "ready":
-            return self.model.detail or "The model did not start."
-        return None
+        busy_pids = {s.own_pid for s in self.pool.slots.values() if s.model == model}
+        loaded_by = next(
+            (
+                f"the server on port {p.port}"
+                for p in mem.servers
+                if p.model == model and p.pid not in busy_pids
+            ),
+            "",
+        )
+        weights, kv = facts
+        return check_fit(weights, kv, ctx, mem, own_rss=rss, own_pids=pids, loaded_by=loaded_by)
+
+    async def _reap_every(self, seconds: int) -> None:
+        while True:
+            await asyncio.sleep(seconds)
+            with contextlib.suppress(Exception):
+                self.pool.idle_minutes = self.settings.idle_unload_minutes
+                await self.pool.reap_idle()
+
+    def candidates(self, ctx: int) -> list[Candidate]:
+        """Installed models that could run this task right now (red fits are left out)."""
+        if not self.known_models:
+            for m in scan_local():
+                self.known_models.setdefault(m.id, m)
+        ids = [m.id for m in self.known_models.values() if m.runnable and m.source in ("hf", "lmstudio")]
+        ids += [m.id for m in self.known_models.values() if m.base_url]
+        if self.settings.model.model not in ids:
+            ids.append(self.settings.model.model)
+        loaded = self.pool.loaded()
+        mem = self.read_memory() if self.manage_model and self._fixed_provider is None else None
+        vision_ok = vision_available()
+        overrides = (self.settings.auto_routing or {}).get("traits", {})
+        out = []
+        for mid in dict.fromkeys(ids):
+            fit = "green"
+            if mem is not None and mid not in loaded:
+                idle = self.pool.idle_own(exclude=mid)
+                pids = tuple(p for p in (s.own_pid for s in idle) if p)
+                f = self._pool_fit(mid, ctx, mem, pids, sum(self.pool.rss(mem, p) for p in pids))
+                fit = f.level if f else "green"
+            if fit == "red":
+                continue
+            # in memory already: loaded by iClaude, or served by another app (no extra memory)
+            out.append(
+                Candidate(mid, mid in loaded or fit == "loaded", fit, traits_for(mid, overrides, vision_ok))
+            )
+        return out
+
+    def plan_route(
+        self, chat: Chat | None, text: str = "", images: bool = False, subagent: bool = False, tokens: int = 0
+    ) -> Route:
+        """Which model runs this task, and why."""
+        if not self.is_auto(chat):
+            want = self.model_id_for(chat)
+            return Route(
+                want, "chosen by you", "manual", vision=images and self.cfg_for_model(want, 0).vision
+            )
+        recent = 0
+        if chat is not None:
+            for m in self.store.messages(chat.id)[-12:]:
+                recent += len(m.get("tool_calls") or [])
+        task = Task(
+            text=text,
+            effort=(chat.effort if chat else "") or self.settings.default_effort,
+            images=images,
+            subagent=subagent,
+            tokens=tokens or (chat.ctx_used if chat else 0),
+            recent_tools=recent,
+        )
+        r = route(task, self.candidates(self.context_for(chat)), self.settings.auto_routing)
+        return r or Route(self.settings.model.model, "nothing else fits right now", "fallback")
+
+    def label_for(self, r: Route) -> str:
+        return (
+            f"{short(r.model)} ({r.reason})"
+            if r.rule == "manual"
+            else f"Auto → {short(r.model)} ({r.reason})"
+        )
 
     def provider_for(self, chat: Chat | None) -> Provider:
         if self._fixed_provider is not None:
             return self._fixed_provider
-        cfg = self.model_cfg_for(chat)
-        return OpenAICompatProvider(cfg)
+        return self.provider_factory(self.model_cfg_for(chat))
 
     # ------------------------------------------------------------------- agents
     def tools(self) -> list[Tool]:
@@ -494,6 +611,10 @@ class Runtime:
         with contextlib.suppress(Exception):
             if inner.get("type") == "model_call":
                 self.store.record_call(chat_id, inner)
+            elif inner.get("type") == "route":
+                self.store.record_call(
+                    chat_id, {"model": inner["model"], "note": inner.get("note", "")}, kind="route"
+                )
             elif inner.get("type") == "compacted":
                 self.store.record_call(chat_id, {"subagent": ev is not inner}, kind="compaction")
 
@@ -503,28 +624,55 @@ class Runtime:
         text: str,
         parts: list[dict[str, Any]] | None = None,
         meta: dict[str, Any] | None = None,
+        plan: Route | None = None,
     ) -> Run:
         if chat.id in self.runs:
             raise RuntimeError("This chat is already running.")
         run = Run(chat.id, None, asyncio.Queue())  # type: ignore[arg-type]
         run.agent = self.new_agent(run, chat)
-        cfg = self.model_cfg_for(chat)
-        run.model_key = cfg.model
+        plan = plan or self.plan_route(chat, text, images=bool(parts))
+        run.model_key = plan.model
         conv = self.conversation(chat)
+        ctx = self.context_for(chat)
 
         async def say(text: str) -> None:
             await run.queue.put({"type": "status", "text": text})
 
+        async def pick_subagent(task: str) -> tuple[Provider, Callable[[], None]]:
+            sub = self.plan_route(chat, task, subagent=True)
+            slot = await self.pool.acquire(
+                sub.model, ctx, lambda port: self.cfg_for_model(sub.model, ctx, port), say
+            )
+            self._record_stats(
+                chat.id, {"type": "route", "model": sub.model, "note": "subagent: " + sub.reason}
+            )
+            prov = self._fixed_provider or self.provider_factory(slot.cfg)
+            return prov, lambda: self.pool.release(sub.model)
+
         async def go() -> None:
+            held = False
             try:
-                problem = await self.ensure_model(cfg, say)
-                if problem:
-                    await run.queue.put({"type": "error", "text": problem})
+                try:
+                    slot = await self.pool.acquire(
+                        plan.model, ctx, lambda port: self.cfg_for_model(plan.model, ctx, port), say
+                    )
+                except PoolError as e:
+                    await run.queue.put({"type": "error", "text": str(e)})
                     return
+                held = True
+                if self._fixed_provider is None:
+                    run.agent.provider = self.provider_factory(slot.cfg)
+                if self.is_auto(chat):
+                    run.agent.pick_subagent = pick_subagent
+                run.agent.route_label = self.label_for(plan)
+                await run.queue.put({"type": "route", "model": plan.model, "label": run.agent.route_label})
+                self._record_stats(chat.id, {"type": "route", "model": plan.model, "note": plan.reason})
                 await run.agent.run(conv, text, parts, meta)
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:
+                if held:
+                    self.pool.release(plan.model)
                 usage = run.agent.context_usage(conv)
                 with contextlib.suppress(Exception):
                     self.store.update_chat(chat.id, ctx_used=usage["used"], ctx_window=usage["window"])

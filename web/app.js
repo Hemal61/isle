@@ -156,6 +156,7 @@ function renderAll() {
     if (m.role === "assistant") {
       if (m.notice) { box.append(el("div", { class: "msg notice" }, m.content)); current = null; continue; }
       if (!current) { current = el("div", { class: "msg assistant" }); box.append(current); }
+      if (m.via && !$(".via", current)) current.prepend(el("div", { class: "via", title: "Which model answered, and why" }, m.via));
       if (m.thinking) current.append(thinkingBlock(m.thinking, false));
       if (m.content) current.append(renderMarkdown(m.content));
       for (const tc of m.tool_calls || []) {
@@ -347,6 +348,7 @@ async function send(text) {
       }
       case "permission_request": wait(false); live.append(permissionCard(ev)); setStatus("Waiting for your approval…"); break;
       case "usage": setRing(ev.used, ev.window, ev.parts); break;
+      case "route": if (!$(".via", live)) live.prepend(el("div", { class: "via" }, ev.label)); break;
       case "status": setStatus(ev.text); if (document.contains(waiting)) waiting.say(ev.text.replace(/…$/, "")); break;
       case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
       case "error": wait(false); live.append(el("div", { class: "msg error" }, ev.text)); break;
@@ -500,8 +502,10 @@ function showChatMeta() {
   $("#chat-title").value = c ? c.title : "New chat";
   $("#workdir").textContent = c ? "📁 " + c.workdir : "";
   $("#mode").value = c ? c.mode : "ask";
-  const id = (c && c.model) || S.defaultModel || (S.model && S.model.model) || "";
-  $("#model-chip-label").textContent = shortModel(id) || "Model";
+  const chosen = (c && c.model) || "";
+  const auto = chosen === "auto" || (!chosen && S.autoDefault !== false);
+  const id = auto ? "auto" : chosen || S.defaultModel || (S.model && S.model.model) || "";
+  $("#model-chip-label").textContent = auto ? "Auto" : shortModel(id) || "Model";
   $("#model-chip").title = `Model for this chat: ${id || "default"}${c && c.context ? `, context ${c.context.toLocaleString()} tokens` : ""}. Click to change.`;
   if (typeof showEffort === "function") showEffort();
   if (typeof showSelfBar === "function") showSelfBar();
@@ -936,6 +940,7 @@ async function openStats() {
       el("h3", {}, "Tokens by model"), modelChart(d.by_model),
       el("h3", {}, "By chat"), sortableTable(withTotal(d.by_chat), [["title", "Chat"], ["total", "Tokens", n], ["prompt", "Prompt", n], ["completion", "Completion", n], ["reasoning", "Reasoning", n], ["calls", "Calls"], ["compactions", "Summaries"], ["tps", "tok/s", tps]]),
       el("h3", {}, "By model"), sortableTable(withTotal(d.by_model), [["model", "Model", (v) => shortModel(v) || "(unknown)"], ["total", "Tokens", n], ["calls", "Calls"], ["tps", "tok/s", tps], ["ttft", "First token", sec], ["seconds", "Time", (v) => (v ? Math.round(v) + "s" : "–")]]),
+      el("h3", {}, "Auto routing decisions"), d.routes && d.routes.length ? sortableTable(d.routes, [["model", "Model", (v) => shortModel(v)], ["times", "Times"], ["reason", "Why"]]) : el("div", { class: "muted small" }, "No routing decisions yet."),
       el("h3", {}, "By effort"), sortableTable(withTotal(d.by_effort), [["effort", "Effort", (v) => v || "(not set)"], ["total", "Tokens", n], ["calls", "Calls"], ["reasoning", "Reasoning", n], ["tps", "tok/s", tps]]));
   };
   daysSel.onchange = render;
@@ -1030,6 +1035,32 @@ async function openModels() {
       el("div", { class: "small" }, `${dl.status === "downloading" ? "Downloading" : dl.status} ${dl.repo}: ${dl.gb} of ${dl.total_gb} GB (${dl.percent}%) ${dl.error || ""}`),
       el("div", { class: "progress" }, el("span", { style: `width:${dl.percent}%` })),
       dl.status === "downloading" ? el("button", { onclick: async () => { await api("/api/models/download/cancel", { method: "POST" }); refresh(); } }, "Cancel download") : null));
+    const chatAuto = S.chat ? (S.chat.model === "auto" || (!S.chat.model && S.autoDefault !== false)) : S.autoDefault !== false;
+    body.append(el("div", { class: "card model-row auto-card" },
+      el("div", { class: "meta" },
+        el("div", { class: "mcp-top" }, el("b", {}, "✦ Auto"), el("span", { class: "badge local" }, "recommended"), chatAuto ? el("span", { class: "badge local" }, "in use") : null),
+        el("div", { class: "small muted" }, "iClaude picks a model for each task: the strongest for hard or High-effort work, a fast agentic one for tool-heavy coding, one that can see for pictures, a fast one for short questions and subagents. It loads models when needed and unloads idle ones (after " + (S.idleMinutes || 10) + " min) to make room. It only uses models that are installed and fit.")),
+      el("div", { class: "acts" },
+        el("button", { class: "primary", onclick: async () => { if (!S.chat) await newChat(); S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { model: "auto" } }); msg.textContent = "This chat now uses Auto."; showChatMeta(); } }, "Use Auto in this chat"),
+        el("button", { onclick: async () => { await api("/api/models/default", { method: "POST", body: { model: "auto", context: +ctxSel.value } }); S.autoDefault = true; msg.textContent = "Auto is now the default for new chats."; showChatMeta(); } }, "Make Auto the default"))));
+    try {
+      const pool = await api("/api/pool");
+      S.idleMinutes = pool.idle_unload_minutes;
+      body.append(el("h3", {}, "Models in memory"));
+      if (!pool.loaded.length) body.append(el("div", { class: "muted small" }, "None loaded by iClaude right now."));
+      for (const m of pool.loaded) {
+        body.append(el("div", { class: "card model-row" },
+          el("div", { class: "meta" },
+            el("div", { class: "mcp-top" }, el("b", {}, shortModel(m.model)),
+              el("span", { class: "badge" + (m.busy ? " net" : " local") }, m.busy ? "busy" : m.state === "loading" ? "loading" : `idle ${Math.round(m.idle_s / 60)} min`),
+              m.shared ? el("span", { class: "badge", title: "Served by another app (like Pattern Tutor). iClaude never stops it." }, "shared") : null,
+              m.rss_gb ? el("span", { class: "badge" }, `${m.rss_gb} GB`) : null,
+              el("span", { class: "small muted" }, `port ${m.port}`))),
+          el("div", { class: "acts" }, m.shared ? null : el("button", { disabled: m.busy || undefined, title: m.busy ? "It's answering right now" : "", onclick: async () => {
+            try { await api("/api/pool/unload", { method: "POST", body: { model: m.model } }); refresh(); } catch (e) { msg.textContent = e.message; }
+          } }, "Unload"))));
+      }
+    } catch {}
     body.append(el("h3", {}, "On this Mac"));
     if (!data.local.length) body.append(el("div", { class: "muted small" }, "No MLX models found in the Hugging Face cache or LM Studio."));
     for (const x of data.local) body.append(row(x, "local"));
@@ -1140,7 +1171,8 @@ async function pollStatus() {
         el("button", { onclick: async () => { for (const id of st.running) await api(`/api/chats/${id}/stop`, { method: "POST" }).catch(() => {}); } }, "Stop generating"));
       mw.classList.remove("hidden");
     } else mw.classList.add("hidden");
-    if (!S.chat || !S.chat.model) { $("#model-chip-label").textContent = shortModel(st.model.model); }
+    S.autoDefault = st.auto_default;
+    if (!S.chat || !S.chat.model) { $("#model-chip-label").textContent = st.auto_default ? "Auto" : shortModel(st.model.model); }
   } catch { document.body.className = "model-error"; }
 }
 

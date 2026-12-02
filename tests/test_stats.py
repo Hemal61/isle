@@ -53,7 +53,7 @@ def test_store_sums_by_day_chat_model_and_effort(paths: Paths) -> None:
     assert (t["calls"], t["compactions"], t["prompt"], t["completion"], t["reasoning"]) == (2, 1, 150, 30, 5)
     assert abs(t["tps"] - 50.0) < 1e-6 and len(s["by_day"]) == 1
     assert {m["model"] for m in s["by_model"]} == {"m1", "m2", ""}
-    assert {e["effort"] for e in s["by_effort"]} == {"high", "low", ""}
+    assert {e["effort"] for e in s["by_effort"]} == {"high", "low"}
     assert s["by_chat"][0]["title"] == "Report"
 
 

@@ -145,8 +145,11 @@ def test_upload_and_send(paths: Paths, monkeypatch) -> None:
         # a model that can see gets the picture itself, as an image_url part
         png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
         c.post(f"/api/chats/{cid}/upload", files={"file": ("pic.png", png)})
-        orig = rt.model_cfg_for
-        monkeypatch.setattr(rt, "model_cfg_for", lambda chat: orig(chat).model_copy(update={"vision": True}))
+        from iclaude.router import Route
+
+        monkeypatch.setattr(
+            rt, "plan_route", lambda *a, **k: Route("m-vision", "pictures attached", "images", True)
+        )
         with c.stream(
             "POST", f"/api/chats/{cid}/send", json={"text": "Look", "attachments": ["attachments/pic.png"]}
         ) as s:

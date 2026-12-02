@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from . import __version__
 from .agent.loop import ATTACH_MARK
 from .attachments import (
+    IMAGE_EXT,
     MAX_BYTES,
     AttachmentError,
     attachment_note,
@@ -275,6 +276,7 @@ def create_app(
             "running": list(rt.runs),
             "memory": rt.memory_state,
             "notice": rt.notice,
+            "auto_default": rt.is_auto(None),
             "download": rt.downloader.progress(),
         }
 
@@ -323,6 +325,22 @@ def create_app(
             ],
             "download": rt.downloader.progress(),
         }
+
+    @app.get("/api/pool")
+    async def pool_status() -> dict[str, Any]:
+        """The 'Models in memory' panel."""
+        mem = await asyncio.to_thread(rt.read_memory) if rt.manage_model else None
+        return {
+            "loaded": rt.pool.status(mem),
+            "idle_unload_minutes": rt.settings.idle_unload_minutes,
+            "auto_default": rt.is_auto(None),
+        }
+
+    @app.post("/api/pool/unload")
+    async def pool_unload(body: ModelPick) -> dict[str, Any]:
+        if not await rt.pool.unload(body.model):
+            raise HTTPException(400, "That model is busy, shared with another app, or not loaded.")
+        return {"loaded": rt.pool.status()}
 
     @app.post("/api/models/fit")
     async def model_fit(body: ModelPick) -> dict[str, Any]:
@@ -959,6 +977,8 @@ def create_app(
             raise HTTPException(400, "empty message")
         parts: list[dict[str, Any]] = []
         meta: dict[str, Any] = {}
+        images = any(Path(a).suffix.lower() in IMAGE_EXT for a in body.attachments)
+        plan = await asyncio.to_thread(rt.plan_route, chat, body.text, images)
         if body.attachments:
             wd = Path(chat.workdir).resolve()
             items = []
@@ -967,7 +987,7 @@ def create_app(
                 if not p.is_file() or wd not in p.parents:
                     raise HTTPException(400, f"Attachment not found: {rel}")
                 items.append(await asyncio.to_thread(process, wd, str(p.relative_to(wd))))
-            sees = rt.model_cfg_for(chat).vision
+            sees = plan.vision
             text += "\n\n" + attachment_note(wd, items, sees, ATTACH_MARK)
             if sees:
                 parts = [image_part(wd / a.path) for a in items if a.kind == "image"]
@@ -980,7 +1000,7 @@ def create_app(
             title = re.sub(r"\s+", " ", body.text.strip())[:60]
             rt.store.update_chat(cid, title=title)
         try:
-            run = rt.start_run(rt.store.get_chat(cid) or chat, text, parts, meta)
+            run = rt.start_run(rt.store.get_chat(cid) or chat, text, parts, meta, plan)
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from e
 

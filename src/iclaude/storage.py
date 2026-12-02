@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     reasoning_tokens INTEGER NOT NULL DEFAULT 0,
     ttft REAL,
     tokens_per_sec REAL,
-    duration REAL
+    duration REAL,
+    note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS model_calls_ts ON model_calls (ts);
 CREATE TABLE IF NOT EXISTS messages (
@@ -95,6 +96,9 @@ class Store:
 
     def _migrate(self) -> None:
         """Add columns that newer versions need, keeping every existing chat."""
+        calls = {r["name"] for r in self.conn.execute("PRAGMA table_info(model_calls)").fetchall()}
+        if "note" not in calls:
+            self.conn.execute("ALTER TABLE model_calls ADD COLUMN note TEXT NOT NULL DEFAULT ''")
         have = {r["name"] for r in self.conn.execute("PRAGMA table_info(chats)").fetchall()}
         for col, ddl in (
             ("model", "TEXT NOT NULL DEFAULT ''"),
@@ -209,8 +213,8 @@ class Store:
         with self._lock:
             self.conn.execute(
                 "INSERT INTO model_calls (ts,chat_id,model,effort,kind,subagent,prompt_tokens,"
-                "completion_tokens,reasoning_tokens,ttft,tokens_per_sec,duration) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "completion_tokens,reasoning_tokens,ttft,tokens_per_sec,duration,note) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     ev.get("ts") or time.time(),
                     chat_id,
@@ -224,6 +228,7 @@ class Store:
                     ev.get("ttft"),
                     ev.get("tokens_per_sec"),
                     ev.get("duration"),
+                    str(ev.get("note") or ""),
                 ),
             )
             self.conn.commit()
@@ -250,9 +255,17 @@ class Store:
                 f"SELECT date(ts,'unixepoch','localtime') AS day, {calls}, {tok} FROM model_calls {where} "
                 "GROUP BY day ORDER BY day"
             ),
-            "by_model": rows(f"SELECT model, {calls}, {tok}, {perf} FROM model_calls {where} GROUP BY model"),
+            "by_model": rows(
+                f"SELECT model, {calls}, SUM(kind='route') AS routed, {tok}, {perf} FROM model_calls {where} "
+                "GROUP BY model"
+            ),
+            "routes": rows(
+                f"SELECT model, note AS reason, COUNT(*) AS times FROM model_calls {where} AND kind='route' "
+                "GROUP BY model, note ORDER BY times DESC LIMIT 50"
+            ),
             "by_effort": rows(
-                f"SELECT effort, {calls}, {tok}, {perf} FROM model_calls {where} GROUP BY effort"
+                f"SELECT effort, {calls}, {tok}, {perf} FROM model_calls {where} AND kind='call' "
+                "GROUP BY effort"
             ),
             "by_chat": rows(
                 f"SELECT m.chat_id, COALESCE(c.title, '(deleted chat)') AS title, {calls}, {tok}, {perf} "
