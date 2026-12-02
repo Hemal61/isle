@@ -2,7 +2,7 @@
 
 iClaude aims to feel like a native Mac app built by an Apple-platform developer. It follows Apple's [Human Interface Guidelines for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos), while drawing its own brand and icons.
 
-> Status: the native macOS redesign is being built as a separate commit series after the first GitHub push. The screenshots under [Before](#before) show the current UI; [After](#after) is filled in when the redesign lands.
+> Status: the native macOS redesign has landed. [Before](#before) shows the first UI; [After](#after) shows the native one.
 
 ## Principles
 
@@ -75,4 +75,21 @@ Short (150–250 ms), ease-out transitions; the Lit i "thinking" animation; no m
 
 ## After
 
-To be added with the native redesign.
+![The native window: hidden title bar, traffic lights inset in the toolbar row, translucent source-list sidebar](screenshots/after-chat.jpg)
+
+![The model picker as a popover anchored to its toolbar button](screenshots/after-models.jpg)
+
+What changed:
+
+| Area | Before | After |
+|---|---|---|
+| Window | Standard title bar above a web page | Hidden, see-through title bar; traffic lights inset in the page's 40-pt toolbar row; the row drags the window |
+| Sidebar | Flat list | Translucent source list (window vibrancy) with collapsible Chats, Projects and Library sections |
+| Menus | pywebview defaults | Real menu bar: App, File, Edit, View, Chat, Window, Help, standard shortcuts, SF Symbols in menus |
+| Controls | Selects and plain buttons | Popup buttons, a segmented effort control (radiogroup), circular send/stop, popovers for model and context |
+| Settings | One long modal | Settings window with toolbar tabs: General, Models, Connectors, Privacy & Security, Advanced (⌘,) |
+| Colour | Custom dark palette | macOS system colours in light and dark, teal Lit i accent, Increase Contrast and Reduce Transparency variants |
+| Icons | Emoji and text | Original SF-Symbols-style SVG sprite (true SF Symbols only via NSImage in native menus) |
+| Accessibility | Partial | Every icon-only control has a VoiceOver name (checked by `tests/test_ui_smoke.py`), full keyboard use, Reduce Motion |
+
+Where it lives: `web/native.css` (tokens and components), `web/index.html` (structure and icon sprite), `web/app.js` (Settings tabs, popovers, shortcuts, `iclaudeCommand`), `src/iclaude/native_mac.py` (window chrome and menu bar).
