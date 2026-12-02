@@ -241,6 +241,9 @@ def create_app(
             if not secrets.compare_digest(given.encode(), app.state.api_token.encode()):
                 return JSONResponse({"detail": "Open iClaude from its app icon."}, status_code=401)
         response: Response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith(("/static/", "/assets/")):
+            # always revalidate: after an update (or a self-update) the window must not run stale code
+            response.headers["Cache-Control"] = "no-cache"
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -263,7 +266,15 @@ def create_app(
     # ------------------------------------------------------------- UI files
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
-        return HTMLResponse((WEB_DIR / "index.html").read_text())
+        html_text = (WEB_DIR / "index.html").read_text()
+
+        def versioned(m: re.Match[str]) -> str:
+            # app.js?v=<modified time>: a new version always gets a new URL, so no stale cache
+            f = WEB_DIR / m.group(2)
+            v = int(f.stat().st_mtime) if f.exists() else 0
+            return f'{m.group(1)}/static/{m.group(2)}?v={v}"'
+
+        return HTMLResponse(re.sub(r'((?:src|href)=")/static/([\w./-]+)"', versioned, html_text))
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     if ASSETS_DIR.exists():

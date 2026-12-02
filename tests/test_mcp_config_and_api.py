@@ -268,3 +268,18 @@ def test_import_all_adds_everything_off_with_secrets_in_keychain(paths: Paths) -
     assert by["browser"]["sign_in"].startswith("no") and by["linear"]["sign_in"].startswith("likely")
     again, _ = import_all(paths, kc, home=IMPORT_HOME)  # running twice never overwrites
     assert all(r["status"].startswith("skipped") for r in again)
+
+
+def test_ui_files_are_always_revalidated(paths: Paths) -> None:
+    rt = Runtime(paths, Settings(), manage_model=False)
+    with make_test_client(create_app(rt, allowed_hosts=TEST_HOSTS)) as c:
+        for url in ("/", "/static/app.js", "/static/native.css"):
+            r = c.get(url)
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+def test_ui_assets_get_versioned_urls(paths: Paths) -> None:
+    rt = Runtime(paths, Settings(), manage_model=False)
+    with make_test_client(create_app(rt, allowed_hosts=TEST_HOSTS)) as c:
+        page = c.get("/").text
+        assert "/static/app.js?v=" in page and "/static/native.css?v=" in page
