@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -30,7 +31,7 @@ from .router import Candidate, Route, Task, route, traits_for
 from .rules import Rules
 from .secrets_store import SecretStore, default_store
 from .selfupdate import SelfUpdater
-from .sharing import app_name, port_clients
+from .sharing import app_name, descends_from, listening_pid, port_clients
 from .skills import SkillLibrary
 from .storage import Chat, Memory, Store
 from .tools import BUILTIN_TOOLS, Tool
@@ -155,6 +156,9 @@ class Runtime:
         self.provider_factory: Callable[[ModelConfig], Provider] = OpenAICompatProvider
         self.sharing_checks = manage_model and provider is None  # ask before touching other apps' models
         self.app_name: Callable[[int], str] = app_name
+        self.listening_pid: Callable[[int], int | None] = listening_pid
+        self.descends_from: Callable[[int, int], bool] = lambda pid, anc: descends_from(pid, anc)
+        self._forget_bad_sharing_choices()
 
     # ---------------------------------------------------------------- lifecycle
     async def startup(self) -> None:
@@ -555,6 +559,32 @@ class Runtime:
         own = {os.getpid(), *(p for p in [slot.own_pid] if p)}
         return [c.name for c in port_clients(port, own)]
 
+    def _forget_bad_sharing_choices(self) -> None:
+        """An old bug named Isle's own model server "Claude" (its folder was called iclaude).
+        Answers remembered for that name, or for Isle itself, are dropped."""
+        choices = dict(self.settings.sharing_choices or {})
+        bad = [k for k in choices if re.search(r"claude|isle", k, re.I)]
+        if bad:
+            for k in bad:
+                choices.pop(k)
+            self.settings.sharing_choices = choices
+            with contextlib.suppress(Exception):
+                save_settings(self.paths, self.settings)
+
+    def _is_ours(self, pid: int) -> bool:
+        """A model server Isle started (in its pool, as the main model, or any child of Isle)."""
+        own = {s.own_pid for s in self.pool.slots.values() if s.own_pid}
+        with contextlib.suppress(Exception):
+            if self.model.own_pid():
+                own.add(self.model.own_pid())
+        return pid in own or self.descends_from(pid, os.getpid())
+
+    def _configured_port(self) -> int:
+        try:
+            return int(self.settings.model.base_url.rsplit(":", 1)[-1].split("/")[0])
+        except ValueError:
+            return 0
+
     def smaller_choice(self, ctx: int, avoid: str) -> str:
         """The strongest installed model, other than ``avoid``, that fits comfortably."""
         best = sorted(
@@ -569,15 +599,27 @@ class Runtime:
         if not self.sharing_checks:
             return None
         mem = self.read_memory()
-        own = {s.own_pid for s in self.pool.slots.values() if s.own_pid}
-        foreign = [p for p in mem.servers if p.pid not in own]
+        foreign = []
+        for p in mem.servers:
+            if self._is_ours(p.pid):
+                continue
+            # only the process LISTENING on the port is the server; clients connected to it are not
+            listener = self.listening_pid(p.port) if p.port else None
+            if listener is not None and listener != p.pid:
+                continue
+            foreign.append(p)
         if not foreign:
             return None
         same = next((p for p in foreign if p.model == plan.model), None)
+        if same is not None and same.port and same.port == self._configured_port():
+            # the server Isle is set up to use already has this model: just use it, no question
+            return None
         smaller = self.smaller_choice(ctx, plan.model)
         name = short(plan.model)
         if same is not None:
             app = self.app_name(same.pid)
+            known = self.known_models.get(plan.model)
+            size = known.weights if known and known.weights else same.rss  # RSS misses mapped weights
             opts = [
                 {"id": "share", "label": f"Share it (use {app}'s {name})"},
                 {"id": "wait", "label": f"Wait until {app} is done with it"},
@@ -589,8 +631,8 @@ class Runtime:
                 "foreign_model",
                 app,
                 plan.model,
-                round(same.rss / 2**30, 1),
-                f"{app} already has {name} loaded ({same.rss / 2**30:.1f} GB) and may be using it "
+                round(size / 2**30, 1),
+                f"{app} already has {name} loaded ({size / 2**30:.1f} GB) and may be using it "
                 "right now. Isle wants to use the same model for this chat. Sharing saves memory, "
                 "but if both apps are answering at once, each one is slower.",
                 opts,

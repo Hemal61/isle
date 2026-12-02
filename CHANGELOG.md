@@ -5,6 +5,7 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 ## Unreleased
 
 ### Fixed
+- **Wrong "Claude is using this model" pop-up.** Isle's own model server on port 8080 (started by Isle) wasn't recognised as Isle's, and the app-name lookup matched "claude" inside the project folder name `iclaude`. Now Isle's own servers (any child of Isle) are never "another app"; only the process listening on a port counts as its server; names come from the server's ancestry or working folder (Pattern Tutor), never from a Claude app or folder names, falling back to "another app (mlx_lm.server, pid N)"; the size shown is the model's, not the server's RSS; and there is no pop-up when the server Isle is set up to use already has the model. Remembered choices for "Claude" are cleared.
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).
 - Windows 900 px wide or less squeezed the chat into a 260-px column; the sidebar now floats over the chat and closes after a pick.
 - Long words and tables widened messages; they now wrap or scroll.
