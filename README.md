@@ -11,6 +11,7 @@ It chats, writes and fixes code, works with your files and tools, and never send
   <a href="https://github.com/astral-sh/ruff"><img alt="Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json"></a>
   <img alt="Checked with mypy" src="https://img.shields.io/badge/types-mypy-2a6db2">
   <img alt="Tests" src="https://img.shields.io/badge/tests-198%20passing-2ea44f">
+  <img alt="Coverage" src="https://img.shields.io/badge/coverage-78%25-yellowgreen">
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?logo=apple&logoColor=white">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-client-14b8a6">
   <a href="LICENSE"><img alt="License: all rights reserved" src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey"></a>

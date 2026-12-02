@@ -627,7 +627,8 @@ class Agent:
         cancel_wait = asyncio.create_task(self.cancel.wait())
         started = time.monotonic()
         try:
-            finished, _ = await asyncio.wait({run_task, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
+            waiters: set[asyncio.Future[Any]] = {run_task, cancel_wait}
+            finished, _ = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
             if cancel_wait in finished:
                 run_task.cancel()
                 result = ToolResult("Stopped by the user while running.", is_error=True)

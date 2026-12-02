@@ -159,7 +159,9 @@ def keychain_accounts(service: str, run: Callable[[list[str]], str] | None = Non
 
 def migrate_keychain(old: SecretStore, new: SecretStore, accounts: list[str]) -> dict[str, Any]:
     """Copy each secret and read it back. Old items are left alone."""
-    copied, already, failed = [], [], []
+    copied: list[str] = []
+    already: list[str] = []
+    failed: list[str] = []
     for acc in accounts:
         try:
             value = old.get(acc)
