@@ -245,7 +245,54 @@ dialog#modal.popover::backdrop { background: transparent; }
 #chat-title:focus { background: var(--control-bg-2); }
 .search-field input { border: 0 !important; background: transparent !important; }
 
-/* native window: a 40-pt toolbar row with the traffic lights centred in it */
-html.native { --toolbar-h: 40px; }
+
+/* ---- toolbar rows (fix: title hugged the top edge) ----
+   The sidebar header and the main toolbar are the same fixed 52-px row, everything centred on the
+   traffic lights' line, and their bottom dividers line up. */
+:root, html.native { --toolbar-h: 52px; }
+.pywebview-drag-region { -webkit-app-region: drag; }
+.pywebview-drag-region button, .pywebview-drag-region input, .pywebview-drag-region select { -webkit-app-region: no-drag; }
+.side-top { height: var(--toolbar-h); min-height: var(--toolbar-h); align-items: center; margin: 0 -10px; padding: 0 10px;
+  border-bottom: .5px solid var(--separator); }
 html.native .side-top { padding-left: 78px; }
-html.native #app.no-sidebar #topbar { padding-left: 84px; }
+#topbar { height: var(--toolbar-h); min-height: var(--toolbar-h); max-height: var(--toolbar-h); padding-top: 0; padding-bottom: 0;
+  align-items: center; }
+html.native #app.no-sidebar #topbar { padding-left: 78px; }
+#topbar .title-wrap { flex: 1 1 auto; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
+#chat-title { flex: 0 1 auto; width: auto; min-width: 6ch; max-width: 100%; font-size: 13px; font-weight: 600; line-height: 20px;
+  text-overflow: ellipsis; }
+#topbar .meta-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+#topbar .meta-row .workdir { min-width: 0; max-width: 32ch; }
+
+/* ---- sidebar chat rows: the title gets the room; delete overlays on hover; tiny ring only on the active chat ---- */
+.item { position: relative; }
+.item .label { white-space: nowrap; min-width: 0; }
+.item .del { visibility: visible; display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  padding: 0 6px; border-radius: 5px; background: var(--control-bg-2); }
+.item:hover .del, .item:focus-within .del { display: inline-flex; }
+.mini-ring { display: none; width: 12px; height: 12px; flex: none; transform: rotate(-90deg); }
+.item.active .mini-ring { display: inline-block; }
+.item:hover .mini-ring { visibility: hidden; }
+.mr-track { fill: none; stroke: var(--separator); stroke-width: 2.5; }
+.mr-fill { fill: none; stroke: var(--accent-c); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 37.7; }
+
+/* ---- narrow windows (≤ 900 px): the sidebar floats over the chat instead of squeezing it ---- */
+@media (max-width: 900px) {
+  #app, #app.no-sidebar { grid-template-columns: 0 1fr auto; }
+  #app:not(.no-sidebar) #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: 260px; display: flex;
+    background: var(--window-bg); box-shadow: 0 0 0 .5px var(--separator), 8px 0 24px rgba(0, 0, 0, .25); }
+  #app:not(.no-sidebar) #show-sidebar { display: none; }
+  html.native #topbar { padding-left: 78px; }
+}
+
+/* the main pane and artifacts keep their own columns even when the sidebar leaves the grid */
+#main { grid-column: 2; grid-row: 1; }
+#artifacts { grid-column: 3; grid-row: 1; }
+#sidebar { grid-column: 1; grid-row: 1; }
+/* long words and URLs wrap instead of widening the message */
+.md, .msg { overflow-wrap: anywhere; min-width: 0; }
+.md pre, .md table { max-width: 100%; overflow-x: auto; }
+.md table { display: block; }
+
+/* category headings span the whole connectors grid, so cards fill each row */
+.conn-grid > .conn-cat { grid-column: 1 / -1; margin: 8px 0 0; }

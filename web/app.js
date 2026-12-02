@@ -427,6 +427,31 @@ function miniBar(used, windowSize, title) {
   return el("span", { class: "mini-ctx", title: title || `Context ${Math.round(pct * 100)}%` },
     el("span", { style: `width:${pct * 100}%;background:${ctxColor(pct)}` }));
 }
+/* A tiny context ring for the sidebar's active chat (the full meter lives in the toolbar). */
+function miniRing(used, windowSize) {
+  const pct = windowSize ? Math.min(1, used / windowSize) : 0;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "mini-ring");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Context ${Math.round(pct * 100)}% used`);
+  const title = document.createElementNS(ns, "title");
+  title.textContent = `Context ${Math.round(pct * 100)}% used`;
+  const track = document.createElementNS(ns, "circle");
+  track.setAttribute("class", "mr-track"); track.setAttribute("cx", "8"); track.setAttribute("cy", "8"); track.setAttribute("r", "6");
+  const fill = document.createElementNS(ns, "circle");
+  fill.setAttribute("class", "mr-fill"); fill.setAttribute("cx", "8"); fill.setAttribute("cy", "8"); fill.setAttribute("r", "6");
+  fill.style.strokeDashoffset = String(37.7 * (1 - pct));
+  fill.style.stroke = ctxColor(pct);
+  svg.append(title, track, fill);
+  return svg;
+}
+function fitTitle() {
+  const i = $("#chat-title");
+  i.size = Math.max(6, Math.min(60, i.value.length + 1));
+  i.title = i.value;
+}
 function setRing(used, windowSize, parts) {
   if (!windowSize) return;
   const pct = Math.min(1, used / windowSize);
@@ -452,7 +477,7 @@ function setRing(used, windowSize, parts) {
     el("div", { class: "ctx-legend" }, CTX_PARTS.filter(([k]) => S.ctx.parts && S.ctx.parts[k]).map(([k, name, color]) =>
       el("div", {}, el("span", { class: "sw", style: `background:${color}` }), `${name}`, el("span", { class: "muted" }, ` ${S.ctx.parts[k].toLocaleString()}`)))),
     el("div", { class: "small muted" }, pct >= 0.75 ? "Older messages will be summarized soon so the task can keep going." : "Click to summarize older messages now."));
-  if (S.chat) { S.chat.ctx_used = used; S.chat.ctx_window = windowSize; const item = document.querySelector(`#chat-list [data-id="${S.chat.id}"]`); if (item) { const old = $(".mini-ctx", item); const bar = miniBar(used, windowSize); if (old) old.replaceWith(bar); else item.insertBefore(bar, $(".del", item)); } }
+  if (S.chat) { S.chat.ctx_used = used; S.chat.ctx_window = windowSize; const item = document.querySelector(`#chat-list [data-id="${S.chat.id}"]`); if (item) { const old = $(".mini-ring", item); const ring = miniRing(used, windowSize); if (old) old.replaceWith(ring); else item.insertBefore(ring, $(".del", item)); } }
 }
 
 /* ---------------------------------------------------------------- chats & projects */
@@ -484,10 +509,10 @@ function renderSidebar() {
   for (const [pid, list] of byProject) {
     if (pid) cl.append(el("div", { class: "group-label" }, (S.projects.find((p) => p.id === pid) || {}).name || "Project"));
     for (const c of list) {
-      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), "data-id": c.id, onclick: () => loadChat(c.id) },
+      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), "data-id": c.id, title: c.title, onclick: () => loadChat(c.id) },
         c.running ? el("span", { class: "dot", title: "running" }) : null,
         el("span", { class: "label" }, c.title),
-        c.ctx_window ? miniBar(c.ctx_used, c.ctx_window) : null,
+        c.ctx_window ? miniRing(c.ctx_used, c.ctx_window) : null,
         el("button", { class: "del", title: "Delete chat", onclick: async (e) => {
           e.stopPropagation();
           if (!confirm(`Delete "${c.title}"? (A backup copy is kept.)`)) return;
@@ -520,6 +545,7 @@ function shortModel(id) { return (id || "").split("/").pop().replace(/-(4|5|6|8)
 function showChatMeta() {
   const c = S.chat;
   $("#chat-title").value = c ? c.title : "New chat";
+  fitTitle();
   $("#workdir").textContent = c ? "📁 " + c.workdir : "";
   $("#mode").value = c ? c.mode : "ask";
   const chosen = (c && c.model) || "";
@@ -1690,6 +1716,7 @@ function bind() {
     try { await api("/api/projects", { method: "POST", body: { name, folder } }); loadChats(); } catch (e) { alert(e.message); }
   };
   $("#chat-search").oninput = (e) => { S.search = e.target.value; renderSidebar(); };
+  $("#chat-title").oninput = fitTitle;
   $("#chat-title").onchange = async (e) => { if (S.chat) { await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { title: e.target.value } }); loadChats(); } };
   $("#mode").onchange = async (e) => { if (!S.chat) await newChat(); S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { mode: e.target.value } }); };
   $("#workdir").onclick = async () => {
@@ -1727,6 +1754,12 @@ function bind() {
     const link = el("a", { href: URL.createObjectURL(blob), download: (a.path || a.name).split("/").pop().replace(/\s+/g, "_") });
     link.click();
   };
+  // Narrow windows start with the sidebar hidden; it opens as an overlay and closes after a pick.
+  const narrow = window.matchMedia("(max-width: 900px)");
+  const fitSidebar = () => { if (narrow.matches) $("#app").classList.add("no-sidebar"); else $("#app").classList.remove("no-sidebar"); };
+  fitSidebar();
+  narrow.addEventListener("change", fitSidebar);
+  $("#chat-list").addEventListener("click", () => { if (narrow.matches) $("#app").classList.add("no-sidebar"); });
   $("#collapse-sidebar").onclick = () => $("#app").classList.add("no-sidebar");
   $("#show-sidebar").onclick = () => $("#app").classList.remove("no-sidebar");
   $("#open-settings").onclick = () => openSettings();

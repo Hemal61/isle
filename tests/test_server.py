@@ -60,7 +60,7 @@ def test_chat_roundtrip_with_streaming(make_client):
         result = next(e for e in events if e["type"] == "tool_result")
         assert "+hello" in result["diff"]
         full = client.get(f"/api/chats/{chat['id']}").json()
-        assert full["title"] == "Please write hi.txt"
+        assert full["title"] == "Write hi.txt"  # short auto-title, filler dropped
         assert [m["role"] for m in full["messages"]] == ["user", "assistant", "tool", "assistant"]
         assert client.get(f"/api/chats/{chat['id']}/file", params={"path": "hi.txt"}).text == "hello"
         assert client.get(

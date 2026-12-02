@@ -2,6 +2,18 @@
 
 All notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).
+- Windows 900 px wide or less squeezed the chat into a 260-px column; the sidebar now floats over the chat and closes after a pick.
+- Long words and tables widened messages; they now wrap or scroll.
+- Connector category headings took a grid cell, leaving cards in one narrow column.
+
+### Changed
+- Sidebar chat rows give the title the room: the delete button overlays on hover, a tiny context ring shows only on the active chat, and the full title is a tooltip.
+- New chats get a short (about 5-word) title from the first message instead of a raw prefix.
+
 ## 0.1.0 (2026-12-02)
 
 The first release of Isle: a private AI agent app that runs entirely on your Mac.

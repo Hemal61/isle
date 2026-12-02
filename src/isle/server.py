@@ -53,6 +53,7 @@ from .runtime import APP_DIR, Runtime
 from .selfupdate import restart_app
 from .skills import import_skill, scan_importable, skill_text, write_user_skill
 from .storage import Chat
+from .titles import short_title
 from .updates import UpdateChecker, build_task
 
 WEB_DIR = APP_DIR / "web"
@@ -1031,8 +1032,7 @@ def create_app(
                 ]
             }
         if chat.title == "New chat":
-            title = re.sub(r"\s+", " ", body.text.strip())[:60]
-            rt.store.update_chat(cid, title=title)
+            rt.store.update_chat(cid, title=short_title(body.text))
         try:
             run = rt.start_run(rt.store.get_chat(cid) or chat, text, parts, meta, plan)
         except RuntimeError as e:

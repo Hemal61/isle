@@ -84,8 +84,8 @@ MENUS: list[tuple[str, list[tuple[str, str | None, str, str, str]]]] = [
 ]
 
 
-LIGHTS_X = 18  # left inset of the close button, in points
-LIGHTS_TOP = 13  # top inset of the lights, centred in the page's 40-pt toolbar row
+LIGHTS_X = 20  # left inset of the close button, in points
+TOOLBAR_H = 52  # the page's toolbar row (--toolbar-h in web/native.css); the lights are centred in it
 
 
 def _mods(AppKit: Any, spec: str) -> int:
@@ -133,7 +133,7 @@ def install(
 
     native = window.native
     # --- window chrome: hidden, see-through title bar over full-size content; the page draws its
-    # own 40-pt toolbar row and the traffic lights are nudged to sit centred in it (Mail-style)
+    # own 52-pt toolbar row and the traffic lights are nudged to sit centred in it (Mail-style)
     with contextlib.suppress(Exception):
         native.setStyleMask_(native.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
         native.setTitlebarAppearsTransparent_(True)
@@ -149,10 +149,18 @@ def install(
                 ):
                     b = native.standardWindowButton_(kind)
                     b.setHidden_(False)  # pywebview hides them for frameless windows
-                    h = b.superview().frame().size.height
-                    b.setFrameOrigin_(
-                        AppKit.NSMakePoint(LIGHTS_X + n * 20, h - b.frame().size.height - LIGHTS_TOP)
-                    )
+                    if n == 0:
+                        # Make the title bar as tall as the page's toolbar row, so the lights can sit
+                        # on its middle line without being clipped.
+                        container = b.superview().superview()
+                        cf = container.frame()
+                        wh = native.frame().size.height
+                        container.setFrame_(
+                            AppKit.NSMakeRect(cf.origin.x, wh - TOOLBAR_H, cf.size.width, TOOLBAR_H)
+                        )
+                        b.superview().setFrame_(AppKit.NSMakeRect(0, 0, cf.size.width, TOOLBAR_H))
+                    bh = b.frame().size.height
+                    b.setFrameOrigin_(AppKit.NSMakePoint(LIGHTS_X + n * 20, (TOOLBAR_H - bh) / 2))
 
         place_lights()
         center = AppKit.NSNotificationCenter.defaultCenter()
