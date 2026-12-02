@@ -294,5 +294,8 @@ html.native #app.no-sidebar #topbar { padding-left: 78px; }
 .md pre, .md table { max-width: 100%; overflow-x: auto; }
 .md table { display: block; }
 
-/* category headings span the whole connectors grid, so cards fill each row */
-.conn-grid > .conn-cat { grid-column: 1 / -1; margin: 8px 0 0; }
+
+/* empty chat list / no search matches */
+.empty-note { color: var(--label-3); font-size: 12px; padding: 6px 8px; }
+/* keyboard focus on sidebar rows: an inset ring that is not clipped by the list */
+.item:focus-visible { outline: 2px solid var(--accent-c); outline-offset: -2px; }

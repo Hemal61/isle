@@ -506,10 +506,15 @@ function renderSidebar() {
     if (!byProject.has(k)) byProject.set(k, []);
     byProject.get(k).push(c);
   }
+  if (!byProject.size) {
+    cl.append(el("div", { class: "empty-note", role: "status" }, q ? `No chats match “${S.search}”` : "No chats yet. Start one with ⌘N."));
+  }
   for (const [pid, list] of byProject) {
     if (pid) cl.append(el("div", { class: "group-label" }, (S.projects.find((p) => p.id === pid) || {}).name || "Project"));
     for (const c of list) {
-      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), "data-id": c.id, title: c.title, onclick: () => loadChat(c.id) },
+      cl.append(el("div", { class: "item" + (S.chat && c.id === S.chat.id ? " active" : ""), "data-id": c.id, title: c.title, role: "button", tabindex: "0",
+        "aria-current": S.chat && c.id === S.chat.id ? "page" : null, onclick: () => loadChat(c.id),
+        onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); loadChat(c.id); } } },
         c.running ? el("span", { class: "dot", title: "running" }) : null,
         el("span", { class: "label" }, c.title),
         c.ctx_window ? miniRing(c.ctx_used, c.ctx_window) : null,
@@ -1759,7 +1764,8 @@ function bind() {
   const fitSidebar = () => { if (narrow.matches) $("#app").classList.add("no-sidebar"); else $("#app").classList.remove("no-sidebar"); };
   fitSidebar();
   narrow.addEventListener("change", fitSidebar);
-  $("#chat-list").addEventListener("click", () => { if (narrow.matches) $("#app").classList.add("no-sidebar"); });
+  // a chat or a library row picked from the floating sidebar closes it
+  $("#sidebar").addEventListener("click", (e) => { if (narrow.matches && e.target.closest(".item, .row")) $("#app").classList.add("no-sidebar"); });
   $("#collapse-sidebar").onclick = () => $("#app").classList.add("no-sidebar");
   $("#show-sidebar").onclick = () => $("#app").classList.remove("no-sidebar");
   $("#open-settings").onclick = () => openSettings();

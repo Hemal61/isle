@@ -9,7 +9,9 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).
 - Windows 900 px wide or less squeezed the chat into a 260-px column; the sidebar now floats over the chat and closes after a pick.
 - Long words and tables widened messages; they now wrap or scroll.
-- Connector category headings took a grid cell, leaving cards in one narrow column.
+- Chat rows in the sidebar can be reached with Tab and opened with Return or Space, with a visible focus ring.
+- Searching chats with no matches says so instead of showing an empty list.
+- In narrow windows, picking a chat or a Library item closes the floating sidebar.
 
 ### Changed
 - Sidebar chat rows give the title the room: the delete button overlays on hover, a tiny context ring shows only on the active chat, and the full title is a tooltip.
