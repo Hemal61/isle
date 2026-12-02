@@ -1,7 +1,63 @@
+# --- Python / tooling
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 dist/
+build/
+*.egg-info/
+
+# --- the generated app bundle (rebuild with ./launcher/make_app.sh)
 iClaude.app/
+*.app/
+
+# --- secrets and local settings (never commit these)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.keychain*
+config.local.json
+
+# --- model weights and caches (they live in ~/.cache/huggingface, never here)
+*.safetensors
+*.gguf
+*.bin
+*.npz
+*.mlpackage/
+models/
+
+# --- local data, logs and outputs (your data lives in ~/Library/Application Support/iClaude)
+logs/
+*.log
+chats.db
+*.sqlite
+*.sqlite3
+evals/
+eval-results/
+imports/
+attachments/
+workspaces/
+self-updates/
+.iclaude-worktrees/
+.iclaude/
+
+# --- personal notes and handoffs
+notes/
+
+# --- macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# --- editors
+.idea/
+.vscode/
+*.swp
