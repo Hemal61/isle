@@ -48,7 +48,7 @@ from .connectors import fill_inputs, load_catalog, search_registry, with_status
 from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .model_compare import comparison
-from .models import CATALOG, scan_local, scan_servers
+from .models import CATALOG, partial_downloads, scan_local, scan_servers
 from .runtime import APP_DIR, Runtime
 from .selfupdate import restart_app
 from .skills import import_skill, scan_importable, skill_text, write_user_skill
@@ -307,6 +307,7 @@ def create_app(
             return d
 
         have = {m.id for m in local}
+        partial = await asyncio.to_thread(partial_downloads, rt.downloader.hub, have)
         return {
             "context": ctx,
             "default": rt.model_id_for(None),
@@ -324,6 +325,7 @@ def create_app(
                         "size_gb": round(c.weights / 2**30, 1),
                         "downloaded": c.repo in have,
                         "vision": c.vision,
+                        "partial_gb": round(partial[c.repo] / 2**30, 2) if c.repo in partial else None,
                     },
                 )
                 for c in CATALOG

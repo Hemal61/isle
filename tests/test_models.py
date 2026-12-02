@@ -237,3 +237,42 @@ def test_every_catalog_model_has_a_sourced_comparison_line() -> None:
         if comp["benchmark"]:
             assert comp["score"]
     assert comparison("someone/unknown-model") is None
+
+
+def _fake_repo(hub: Path, repo: str, shards_present: list[str]) -> Path:
+    d = hub / ("models--" + repo.replace("/", "--"))
+    snap, blobs = d / "snapshots" / "abc", d / "blobs"
+    snap.mkdir(parents=True)
+    blobs.mkdir()
+    (snap / "config.json").write_text(json.dumps(QWEN_HYBRID))
+    index = {
+        "weight_map": {"a.w": "model-00001-of-00002.safetensors", "b.w": "model-00002-of-00002.safetensors"}
+    }
+    (snap / "model.safetensors.index.json").write_text(json.dumps(index))
+    for i, name in enumerate(shards_present):
+        (blobs / f"blob{i}").write_bytes(b"x" * 1000)
+        (snap / name).symlink_to(blobs / f"blob{i}")
+    (blobs / "blobX.incomplete").write_bytes(b"x" * 500)  # an interrupted download
+    return snap
+
+
+def test_paused_downloads_are_not_models_and_auto_never_uses_them(
+    tmp_path: Path, paths: Paths, monkeypatch
+) -> None:
+    from iclaude.models import partial_downloads
+
+    repo = "mlx-community/Qwen3.6-35B-A3B-4bit"
+    snap = _fake_repo(tmp_path, repo, ["model-00001-of-00002.safetensors"])
+    assert scan_hf_cache(tmp_path) == []  # one of two weight files: not usable yet
+    assert partial_downloads(tmp_path, set()) == {repo: 1500}
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    rt = Runtime(paths, Settings(), manage_model=False)
+    assert all(c.id != repo for c in rt.candidates(32768))
+    assert rt.plan_route(None, "Fix the failing test in app.py").model != repo
+
+    (tmp_path / ("models--" + repo.replace("/", "--")) / "blobs" / "blob9").write_bytes(b"y" * 1000)
+    (snap / "model-00002-of-00002.safetensors").symlink_to(snap.parent.parent / "blobs" / "blob9")
+    done = scan_hf_cache(tmp_path)
+    assert [m.id for m in done] == [repo]
+    assert partial_downloads(tmp_path, {repo}) == {}

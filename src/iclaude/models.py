@@ -249,14 +249,27 @@ def _read_config(folder: Path) -> dict[str, Any] | None:
         return None
 
 
+def weights_complete(snap: Path) -> bool:
+    """Every weight file is fully downloaded. A paused or interrupted download is not a model yet."""
+    index = snap / "model.safetensors.index.json"
+    if index.exists():
+        try:
+            needed = set(json.loads(index.read_text()).get("weight_map", {}).values())
+        except (OSError, json.JSONDecodeError):
+            return False
+        return bool(needed) and all((snap / f).is_file() for f in needed)  # is_file follows the blob link
+    return any(f.is_file() for f in snap.glob("*.safetensors"))
+
+
 def scan_hf_cache(hub: Path) -> list[LocalModel]:
+    """Fully downloaded models only (see ``partial_downloads`` for paused ones)."""
     out = []
     for repo_dir in sorted(hub.glob("models--*")):
         snaps = sorted((repo_dir / "snapshots").glob("*"), key=lambda p: p.stat().st_mtime, reverse=True)
         for snap in snaps[:1]:
             cfg = _read_config(snap)
             weights = _weights(snap)
-            if cfg is None or weights == 0:
+            if cfg is None or weights == 0 or not weights_complete(snap):
                 continue
             repo = repo_dir.name[len("models--") :].replace("--", "/")
             mlx = "quantization" in cfg or repo.startswith("mlx-community/")
@@ -362,6 +375,18 @@ def mlx_python() -> Path | None:
         return None
     py = real.parent / "python"
     return py if py.exists() else None
+
+
+def partial_downloads(hub: Path, complete: set[str]) -> dict[str, int]:
+    """Catalog models that were started but not finished: repo -> bytes on disk so far."""
+    out = {}
+    for c in CATALOG:
+        if c.repo in complete:
+            continue
+        have = repo_cache_bytes(hub, c.repo)
+        if have > 0:
+            out[c.repo] = have
+    return out
 
 
 def repo_cache_bytes(hub: Path, repo: str) -> int:

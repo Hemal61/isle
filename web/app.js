@@ -1029,11 +1029,13 @@ async function openModels() {
     if (kind === "catalog" && !m.downloaded) {
       const dl = data.download;
       const busy = dl && dl.status === "downloading";
+      const paused = m.partial_gb !== null && m.partial_gb !== undefined && !(busy && dl.repo === m.id);
+      const left = paused ? Math.max(0.1, m.size_gb - m.partial_gb).toFixed(1) : m.size_gb;
       acts.push(el("button", { class: "primary", disabled: busy || undefined, onclick: async () => {
         const warn = red ? `\n\nRight now it would NOT fit: ${f.message}` : "";
-        if (!confirm(`Download ${m.name} (${m.size_gb} GB) from Hugging Face?${warn}`)) return;
+        if (!confirm(`${paused ? "Resume" : "Download"} ${m.name}: about ${left} GB from Hugging Face. Use a fast, unmetered connection (not a phone hotspot).${warn}`)) return;
         try { await api("/api/models/download", { method: "POST", body: { repo: m.id } }); refresh(); } catch (e) { msg.textContent = e.message; }
-      } }, `Download (${m.size_gb} GB)`));
+      } }, paused ? `Resume (${left} GB left)` : `Download (${m.size_gb} GB)`));
     } else if (m.runnable !== false || m.base_url) {
       acts.push(el("button", { class: "primary", disabled: red || undefined, title: red ? f.message : "", onclick: () => choose(m, false) }, "Use in this chat"));
       acts.push(el("button", { disabled: red || undefined, onclick: () => choose(m, true) }, "Make default"));
@@ -1043,7 +1045,8 @@ async function openModels() {
         el("div", { class: "mcp-top" }, el("b", {}, m.name), fitBadge(f),
           m.size_gb ? el("span", { class: "badge" }, `${m.size_gb} GB`) : null,
           m.id === data.default ? el("span", { class: "badge local" }, "default") : null,
-          kind === "catalog" && m.downloaded ? el("span", { class: "badge local" }, "on this Mac") : null),
+          kind === "catalog" && m.downloaded ? el("span", { class: "badge local" }, "on this Mac") : null,
+          kind === "catalog" && !m.downloaded && m.partial_gb != null ? el("span", { class: "badge net", title: "Not usable until it finishes. Auto won't use it." }, `Paused (${m.partial_gb} of ${m.size_gb} GB)`) : null),
         m.note ? el("div", { class: "small muted" }, m.note) : null,
         compareLine(m.compare),
         f ? el("div", { class: "why " + f.level }, f.message) : null),
