@@ -29,6 +29,11 @@ This list is what iClaude can already do. The "Check Claude updates" button comp
 - Swapping never touches another app's server: iClaude's own server runs other models on port 8081. Per-chat model and context, default in settings.
 - "Comparable to" lines with verified, sourced benchmark numbers (vendor-reported where so).
 
+## Auto model mode
+- Auto (the default) picks a model per task with editable rules: pictures → a model that can see; High/Max effort → strongest; subagents → fast; long conversations → largest context; tool-heavy coding → fast agentic; short requests → fastest already loaded. A switching penalty prevents thrashing; a chosen model overrides per chat.
+- Model pool: several iClaude-owned servers (ports 8081+) with refcounts, LRU unloading of idle models, "Waiting for memory" when busy models hold the memory, idle unload after 10 minutes and under memory pressure. Another app's server (Pattern Tutor) is shared and never stopped.
+- Replies show which model answered and why; a Models in memory panel with Unload; routing decisions in Token statistics.
+
 ## Effort, context and stats
 - Effort per chat (Low / Medium / High / Max): thinking on/off, thinking budget, step limit, self-check, subagent allowance.
 - Rolling structured summaries (goal, decisions, plan, files, open questions, key facts) merged at 75% full; durable facts saved to project memory; works inside one long task; "Context refreshed" divider.
