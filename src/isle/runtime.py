@@ -575,8 +575,9 @@ class Runtime:
         """A model server Isle started (in its pool, as the main model, or any child of Isle)."""
         own = {s.own_pid for s in self.pool.slots.values() if s.own_pid}
         with contextlib.suppress(Exception):
-            if self.model.own_pid():
-                own.add(self.model.own_pid())
+            main_pid = self.model.own_pid()
+            if main_pid:
+                own.add(main_pid)
         return pid in own or self.descends_from(pid, os.getpid())
 
     def _configured_port(self) -> int:
