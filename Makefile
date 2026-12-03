@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help setup lint format typecheck test cov eval app run shell shell-test clean
+.PHONY: help setup lint format typecheck test cov eval app run shell shell-test native clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ eval: ## Run the 20-task agent eval against the configured model
 
 app: ## Build Isle.app (the double-click launcher)
 	./launcher/make_app.sh
+
+native: ## Make the Dock's Isle the native app (keeps "Isle (legacy).app"; never quits a running Isle)
+	./launcher/install_native.sh
 
 shell: ## Build the native Swift shell (macos/build/Isle.app, ad-hoc signed)
 	./macos/make_shell_app.sh
