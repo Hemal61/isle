@@ -113,6 +113,21 @@ flowchart LR
   E -->|Discard| J["Remove worktree and branch"]
 ```
 
+## Native shell (preview, `macos/`)
+
+Two ways to put the UI in a Mac window:
+
+| | pywebview launcher (default, `Isle.app`) | Native shell (preview, `macos/build/Isle.app`) |
+|---|---|---|
+| Window | Python process opens a WKWebView via pywebview; `native_mac.py` adds menus and insets the traffic lights | A small Swift/AppKit app owns the window: real `NSToolbar` (sidebar and new-chat buttons), native menu bar, window size remembered |
+| Backend | Same process | Child process: `uv run --offline isle --no-window --port <port>` in the project folder, logged to `<data>/logs/shell-backend.log` |
+| Token | Put in the URL fragment by the Python side | Read from `<data>/session-token` (mode 0600, written by the backend) and put in the URL fragment (`/?shell=1#t=…`), never in a query or header the page can't control |
+| Already running | Brings the window forward | Reuses an Isle that answers `/api/status` with the saved token, and never stops it |
+| Quit | Closing the window stops everything | ⌘Q, closing the window or SIGTERM stops the backend it started (SIGTERM, then SIGKILL after 15 s); "Quit Isle" in the page ends the backend and the shell follows |
+| Errors | Dialog via osascript | A native sheet with **Show Log** |
+
+Build it with `make shell` (xcodebuild, ad-hoc signed); `make shell-test` runs its unit tests. The shell finds the project from `IsleProjectDir` in its Info.plist (or `ISLE_PROJECT`), and honours `ISLE_HOME` and `ISLE_PORT`. In the page, `?shell=1` hides the sidebar's own header row, since the toolbar has those buttons.
+
 ## Web UI
 
 A single page (`web/index.html`, `web/app.js`, `web/app.css`) with no build step. Markdown is rendered with marked, sanitized with DOMPurify and highlighted with highlight.js; all three are vendored (no network). The page receives the API token through the URL fragment and keeps it in `sessionStorage`; a same-site cookie covers previews.
