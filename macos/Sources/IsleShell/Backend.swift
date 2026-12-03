@@ -62,6 +62,18 @@ final class Backend {
         ["uv", "run", "--offline", "isle", "--no-window", "--port", String(port)]
     }
 
+    /// The backend's environment. ISLE_OWNER=shell makes /api/status report that the shell owns
+    /// it, so the old launcher brings the shell forward instead of asking this backend to quit.
+    static func environment(_ base: [String: String]) -> [String: String] {
+        var env = base
+        env["PATH"] = searchPath(base["PATH"])
+        env["ISLE_OWNER"] = "shell"
+        return env
+    }
+
+    /// True only for a backend this shell started (stop() never touches a reused one).
+    var ownsBackend: Bool { process != nil }
+
     static func searchPath(_ current: String?) -> String {
         let home = NSHomeDirectory()
         return ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", current ?? "/usr/bin:/bin"]
@@ -98,9 +110,7 @@ final class Backend {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = Self.command(port: port)
         p.currentDirectoryURL = projectDir
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = Self.searchPath(env["PATH"])
-        p.environment = env
+        p.environment = Self.environment(ProcessInfo.processInfo.environment)
         if !FileManager.default.fileExists(atPath: paths.shellLog.path) {
             FileManager.default.createFile(atPath: paths.shellLog.path, contents: nil)
         }

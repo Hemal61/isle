@@ -208,9 +208,11 @@ uv run isle --no-window --no-model --port 8771        # headless, for poking the
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 
-### Native shell (preview)
+### Native app
 
-`make shell` builds `macos/build/Isle.app`, a Swift/AppKit window around the same UI with a native toolbar and menus; it starts the backend itself. It needs Xcode (no other installs). The pywebview `Isle.app` stays the default for now. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-shell-preview-macos).
+`Isle.app` is a Swift/AppKit window around the same UI, with one native toolbar row and menus; it starts the backend itself. `make shell` builds it (needs Xcode, no other installs), and `make native` (or double-click `Switch Isle to native.command`) puts it in the Dock's Isle.app. The pywebview launcher stays available as `Isle (legacy).app`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-app-macos).
+
+![Isle's native app](docs/screenshots/native-shell.jpg)
 
 ### Evals
 
@@ -247,7 +249,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 | `src/isle/evals.py` | The 20-task eval |
 | `web/` | The UI: plain HTML, CSS and JS; libraries vendored in `web/vendor/` |
 | `assets/` | Logo, connector catalog, model comparisons |
-| `launcher/` | `make_app.sh` (builds `Isle.app`) and `rollback.sh` |
+| `launcher/` | `install_native.sh` (puts the native app at `Isle.app`), `make_app.sh` (builds `Isle (legacy).app`) and `rollback.sh` |
+| `macos/` | The native Swift/AppKit app (`make shell`) |
 | `skills/` | Bundled skills |
 | `tests/` | pytest suite with fake models and fake servers |
 
