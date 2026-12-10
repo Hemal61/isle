@@ -4,6 +4,13 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+### Added
+- **Search past chats.** A full-text index over what you and the model said in every chat (built once from your existing chats, then kept up to date). The agent gets a `search_chats` tool for questions like "what did we decide about the database last week?". Tool output and Isle's internal notes are left out.
+- **Harder eval suite.** `isle-eval --suite hard --repeat 3` (or `make eval-hard`) runs 20 longer tasks: multi-file refactors, two-bug debugging, a spec to implement, log and CSV analysis, a follow-up turn, a slow function, an import cycle, an ambiguous request and a prompt injection in a file. Reports add the pass rate, tasks that passed every run, and per-run steps, seconds and prompt tokens.
+
+### Changed
+- **Faster multi-step tasks.** The system prompt no longer changes from step to step (it held the time to the minute, the plan and a per-request skill hint), so the model server can reuse its cached work instead of re-reading the whole chat each step. The plan and skill hint now go in a short note after the messages.
+
 ### Fixed
 - **Wrong "Claude is using this model" pop-up.** Isle's own model server on port 8080 (started by Isle) wasn't recognised as Isle's, and the app-name lookup matched "claude" inside the project folder name `iclaude`. Now Isle's own servers (any child of Isle) are never "another app"; only the process listening on a port counts as its server; names come from the server's ancestry or working folder (Pattern Tutor), never from a Claude app or folder names, falling back to "another app (mlx_lm.server, pid N)"; the size shown is the model's, not the server's RSS; and there is no pop-up when the server Isle is set up to use already has the model. Remembered choices for "Claude" are cleared.
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).

@@ -212,6 +212,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 
 `uv run isle-eval --name <label>` runs 20 agentic tasks (files, coding, search, shell, analysis, safety and multi-step) against the model server in your config, and writes a Markdown and JSON report to the data folder.
 
+`uv run isle-eval --suite hard --repeat 3` runs 20 harder tasks (multi-file, multi-turn, recovery, judgment and prompt-injection traps) three times each. Local models vary from run to run, so the report also counts the tasks that passed every run.
+
 | Date | Model | Score | Notes |
 | --- | --- | --- | --- |
 | 2026-12-01 | Qwen3.8-27B 4-bit (thinking off) | **20/20** | 8–93 s per task; 2 tasks recovered from tool errors on their own |
@@ -240,7 +242,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 | `src/isle/secrets_store.py` | macOS Keychain |
 | `src/isle/tools/`, `permissions.py` | Built-in tools and permission modes |
 | `src/isle/skills.py`, `rules.py`, `bridge.py`, `selfupdate.py`, `attachments.py` | Skills, rules, Continue from Claude, Improve Isle, attachments |
-| `src/isle/evals.py` | The 20-task eval |
+| `src/isle/evals.py` | The eval runner and the 20 basic tasks |
+| `src/isle/evals_hard.py` | The 20 hard tasks, each with a reference solution |
 | `web/` | The UI: plain HTML, CSS and JS; libraries vendored in `web/vendor/` |
 | `assets/` | Logo, connector catalog, model comparisons |
 | `launcher/` | `make_app.sh` (builds `Isle.app`) and `rollback.sh` |

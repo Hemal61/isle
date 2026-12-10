@@ -73,5 +73,6 @@ This list is what Isle can already do. The "Check Claude updates" button compare
 
 ## Quality
 - Python 3.12, FastAPI, uv, ruff, type hints, pytest; agent loop tested with a scripted fake model.
-- 20-task eval set (`uv run isle-eval`) with Markdown/JSON reports for comparing models.
+- 20-task eval set (`uv run isle-eval`) with Markdown/JSON reports for comparing models, plus a 20-task hard suite with repeat runs (`--suite hard --repeat 3`).
+- Search past chats: a full-text index over every chat, and a `search_chats` tool for the agent.
 - Opt-in "Check Claude updates" button that proposes changes and builds approved ones on a git branch.

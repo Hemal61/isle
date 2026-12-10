@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sqlite3
 import threading
@@ -60,6 +61,19 @@ CREATE TABLE IF NOT EXISTS messages (
 """
 
 
+def searchable_text(message: dict[str, Any]) -> str:
+    """What chat search should find in a message: what the person and the model said.
+    Tool output, Isle's internal notes and UI-only entries are left out, as they are noisy."""
+    if message.get("role") not in ("user", "assistant") or message.get("internal") or message.get("ui_only"):
+        return ""
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "\n".join(
+            str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type") == "text"
+        )
+    return content.strip() if isinstance(content, str) else ""
+
+
 @dataclass
 class Chat:
     id: str
@@ -92,6 +106,7 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self._migrate()
+        self.fts = self._setup_search()
         self.conn.commit()
 
     def _migrate(self) -> None:
@@ -110,6 +125,77 @@ class Store:
         ):
             if col not in have:
                 self.conn.execute(f"ALTER TABLE chats ADD COLUMN {col} {ddl}")
+
+    def _setup_search(self) -> bool:
+        """A full-text index over what people and the model said in every chat, so the agent
+        can look up earlier chats. Built once from the existing messages, then kept up to date
+        as messages are added. Falls back to a plain scan if SQLite has no FTS5."""
+        try:
+            fresh = not self.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='message_fts'"
+            ).fetchone()
+            self.conn.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5("
+                "text, chat_id UNINDEXED, idx UNINDEXED, role UNINDEXED, "
+                "tokenize='porter unicode61 remove_diacritics 2')"
+            )
+        except sqlite3.OperationalError:
+            return False
+        if fresh:
+            rows = self.conn.execute("SELECT chat_id, idx, data FROM messages").fetchall()
+            for r in rows:
+                self._index(r["chat_id"], r["idx"], json.loads(r["data"]))
+        return True
+
+    def _index(self, cid: str, idx: int, message: dict[str, Any]) -> None:
+        text = searchable_text(message)
+        if text:
+            self.conn.execute(
+                "INSERT INTO message_fts (text, chat_id, idx, role) VALUES (?,?,?,?)",
+                (text, cid, idx, message.get("role", "")),
+            )
+
+    def search_messages(
+        self,
+        query: str,
+        limit: int = 8,
+        exclude_chat: str | None = None,
+        project_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Messages from past chats that match ``query``, best match first. Every word must
+        match; if nothing does, any word may. Each hit carries the chat's title and date."""
+        words = re.findall(r"\w+", query.lower())
+        if not words:
+            return []
+        where, args = "", []
+        if exclude_chat:
+            where += " AND f.chat_id != ?"
+            args.append(exclude_chat)
+        if project_id:
+            where += " AND c.project_id = ?"
+            args.append(project_id)
+        with self._lock:
+            if self.fts:
+                for joiner in (" AND ", " OR "):
+                    match = joiner.join(f'"{w}"' for w in words)
+                    rows = self.conn.execute(
+                        "SELECT f.chat_id, f.idx, f.role, c.title, c.updated, "
+                        "snippet(message_fts, 0, '[', ']', ' … ', 24) AS snippet "
+                        "FROM message_fts f JOIN chats c ON c.id = f.chat_id "
+                        f"WHERE message_fts MATCH ?{where} ORDER BY bm25(message_fts) LIMIT ?",
+                        (match, *args, limit),
+                    ).fetchall()
+                    if rows or len(words) == 1:
+                        break
+            else:
+                like = " AND ".join("lower(m.data) LIKE ?" for _ in words)
+                rows = self.conn.execute(
+                    "SELECT m.chat_id AS chat_id, m.idx AS idx, '' AS role, c.title, c.updated, "
+                    "substr(m.data, 1, 240) AS snippet FROM messages m JOIN chats c ON c.id = m.chat_id "
+                    f"WHERE {like}{where.replace('f.', 'm.')} ORDER BY c.updated DESC LIMIT ?",
+                    (*[f"%{w}%" for w in words], *args, limit),
+                ).fetchall()
+        return [dict(r) for r in rows]
 
     # ---- projects -------------------------------------------------------
     def create_project(self, name: str, folder: str | None = None) -> dict[str, Any]:
@@ -206,6 +292,8 @@ class Store:
         with self._lock:
             self.conn.execute("DELETE FROM chats WHERE id=?", (cid,))
             self.conn.execute("DELETE FROM messages WHERE chat_id=?", (cid,))
+            if self.fts:
+                self.conn.execute("DELETE FROM message_fts WHERE chat_id=?", (cid,))
             self.conn.commit()
 
     # ---- token statistics ------------------------------------------------
@@ -286,6 +374,8 @@ class Store:
             ).fetchone()
             idx = int(row["n"])
             self.conn.execute("INSERT INTO messages VALUES (?,?,?)", (cid, idx, json.dumps(message)))
+            if self.fts:
+                self._index(cid, idx, message)
             self.conn.execute("UPDATE chats SET updated=? WHERE id=?", (time.time(), cid))
             self.conn.commit()
         return idx
