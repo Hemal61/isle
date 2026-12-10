@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help setup lint format typecheck test cov eval app run clean
+.PHONY: help setup lint format typecheck test cov eval eval-hard app run clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -28,8 +28,11 @@ test: ## Run the test suite
 cov: ## Tests with a coverage report
 	$(UV) run --group ci pytest -q --cov --cov-report=term
 
-eval: ## Run the 20-task agent eval against the configured model
+eval: ## Run the 20-task basic agent eval against the configured model
 	$(UV) run isle-eval
+
+eval-hard: ## Run the 20 harder tasks, 3 times each (reports pass rate and pass-every-run)
+	$(UV) run isle-eval --suite hard --repeat 3
 
 app: ## Build Isle.app (the double-click launcher)
 	./launcher/make_app.sh
