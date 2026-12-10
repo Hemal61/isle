@@ -28,6 +28,13 @@ test: ## Run the test suite
 cov: ## Tests with a coverage report
 	$(UV) run --group ci pytest -q --cov --cov-report=term
 
+.PHONY: ui-test check
+ui-test: ## Browser tests of the web UI (Playwright + Chromium, installed into .venv and its cache)
+	$(UV) run --group ui playwright install chromium
+	$(UV) run --group ui pytest tests/ui -q
+
+check: lint cov ui-test ## Everything CI checks, before you push
+
 eval: ## Run the 20-task agent eval against the configured model
 	$(UV) run isle-eval
 
