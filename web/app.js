@@ -1723,7 +1723,12 @@ function bind() {
   $("#chat-search").oninput = (e) => { S.search = e.target.value; renderSidebar(); };
   $("#chat-title").oninput = fitTitle;
   $("#chat-title").onchange = async (e) => { if (S.chat) { await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { title: e.target.value } }); loadChats(); } };
-  $("#mode").onchange = async (e) => { if (!S.chat) await newChat(); S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { mode: e.target.value } }); };
+  $("#mode").onchange = async (e) => {
+    const mode = e.target.value;  // read first: a new chat resets the picker to its own (default) mode
+    if (!S.chat) await newChat();
+    S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { mode } });
+    showChatMeta();
+  };
   $("#workdir").onclick = async () => {
     if (!S.chat) return;
     const wd = prompt("Working folder for this chat (tools act only here unless you approve):", S.chat.workdir);
@@ -1784,8 +1789,9 @@ function bind() {
   ringBtn.addEventListener("mouseenter", showPop); ringBtn.addEventListener("focus", showPop);
   ringBtn.addEventListener("mouseleave", hidePop); ringBtn.addEventListener("blur", hidePop);
   $("#effort").onchange = async (e) => {
+    const effort = e.target.value;  // read first, as for the mode picker
     if (!S.chat) await newChat();
-    S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { effort: e.target.value } });
+    S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { effort } });
     showEffort();
   };
   $("#modal-close").onclick = () => $("#modal").close();

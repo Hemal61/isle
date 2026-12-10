@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: "0 6 * * 1"  # weekly, Monday 06:00 UTC: also runs the macOS job
+    - cron: "0 6 * * 1"  # weekly, Monday 06:00 UTC: catches breakage from new tool or runner versions
 
 permissions:
   contents: read
@@ -48,9 +48,29 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  ui:
+    name: Web UI tests (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group ci --group ui
+      - name: Install Chromium for Playwright
+        run: uv run playwright install --with-deps chromium
+      - name: Browser tests (real Chromium, real server, scripted fake model)
+        run: uv run pytest tests/ui -q --tracing retain-on-failure --screenshot only-on-failure
+      - name: Keep traces and screenshots of failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 14
+
   macos:
     name: Tests (macOS, Apple Silicon)
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
