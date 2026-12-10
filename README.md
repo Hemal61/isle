@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo/isle-256.png" width="128" alt="Isle logo: a white i with a glowing teal dot"></p>
+<p align="center"><img src="assets/logo/isle-256.png" width="128" alt="Isle logo: a white atoll ring around a solid core on a blue-to-indigo squircle"></p>
 
 <h1 align="center">Isle</h1>
 
