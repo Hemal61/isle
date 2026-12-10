@@ -56,7 +56,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --group ci
+      # the "desktop" extra brings PyObjC (PDFKit, Vision, AppKit), as in the real app
+      - run: uv sync --locked --group ci --extra desktop
       - name: pytest (including macOS-only tests)
         run: uv run pytest -q
 
