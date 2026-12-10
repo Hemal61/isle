@@ -60,6 +60,31 @@ jobs:
         working-directory: macos
         run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
 
+  native-ui:
+    name: Native UI tests (XCUITest)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Let UI tests drive the app without an approval prompt
+        run: sudo automationmodetool enable-automationmode-without-authentication
+      - name: XCUITest against a scripted backend
+        env:
+          ISLE_UITEST_RESULTS: ${{ runner.temp }}/UITests.xcresult
+        run: ./macos/run_ui_tests.sh
+      - name: Keep the test results (screenshots, logs) of failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcuitest-results
+          path: ${{ runner.temp }}/UITests.xcresult
+          retention-days: 14
+
   macos:
     name: Tests (macOS, Apple Silicon)
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'

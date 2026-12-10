@@ -1,0 +1,97 @@
+import XCTest
+
+/// Drives the real native app (window, toolbar, menu bar and the page inside its WKWebView) the
+/// way a person does. The app reuses a scripted backend the test run starts first
+/// (UITests/fake_backend.py: answers "Echo: <message>"), so no model or network is needed.
+///
+/// xcodebuild passes TEST_RUNNER_ISLE_HOME and TEST_RUNNER_ISLE_PORT to this runner as
+/// ISLE_HOME and ISLE_PORT; `make shell-ui-test` and CI set them.
+final class IsleShellUITests: XCTestCase {
+    var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        guard let home = env["ISLE_HOME"], let port = env["ISLE_PORT"] else {
+            throw XCTSkip("Start UITests/fake_backend.py and set TEST_RUNNER_ISLE_HOME/PORT (make shell-ui-test)")
+        }
+        app = XCUIApplication()
+        app.launchEnvironment["ISLE_HOME"] = home
+        app.launchEnvironment["ISLE_PORT"] = port
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20), "no window")
+        XCTAssertTrue(messageBox.waitForExistence(timeout: 60), "the chat page never loaded in the window")
+    }
+
+    override func tearDownWithError() throws {
+        app?.terminate()
+    }
+
+    /// The page's message box (a <textarea aria-label="Message">) inside the web view.
+    var messageBox: XCUIElement { app.webViews.textViews["Message"].firstMatch }
+
+    func text(containing s: String) -> XCUIElement {
+        app.webViews.staticTexts.containing(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", s, s))
+            .firstMatch
+    }
+
+    func send(_ message: String) {
+        messageBox.click()
+        messageBox.typeText(message + "\r")
+    }
+
+    func testWindowHasTheNativeToolbar() {
+        let toolbar = app.toolbars.firstMatch
+        XCTAssertTrue(toolbar.exists, "no native toolbar")
+        XCTAssertTrue(toolbar.popUpButtons["Permission mode"].exists)
+        XCTAssertTrue(toolbar.textFields["Chat title"].exists)
+        // the page hides its own top bar inside the shell: no second "Chat title" field in the web view
+        let pageTitle = app.webViews.textFields["Chat title"]
+        XCTAssertFalse(pageTitle.exists && pageTitle.isHittable)
+    }
+
+    func testSendingAMessageShowsTheReply() {
+        send("hello from xcuitest")
+        XCTAssertTrue(text(containing: "Echo: hello from xcuitest").waitForExistence(timeout: 30),
+                      "the streamed reply never appeared")
+    }
+
+    func testNewChatFromTheMenuBarShortcut() {
+        send("first chat")
+        XCTAssertTrue(text(containing: "Echo: first chat").waitForExistence(timeout: 30))
+        app.typeKey("n", modifierFlags: .command)
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: text(containing: "Echo: first chat"))
+        waitForExpectations(timeout: 10)
+    }
+
+    func testSettingsOpensWithCommandComma() {
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.webViews.buttons["Close"].waitForExistence(timeout: 10), "Settings did not open")
+        app.webViews.buttons["Close"].click()
+    }
+
+    func testPermissionModeFromTheToolbarReachesThePage() {
+        let popup = app.toolbars.popUpButtons["Permission mode"]
+        popup.click()
+        popup.menuItems["Read-Only"].click()
+        // the page saves the mode and sends its state back; the popup must still show it
+        let readOnly = NSPredicate(format: "value == %@", "Read-Only")
+        expectation(for: readOnly, evaluatedWith: popup)
+        waitForExpectations(timeout: 10)
+        send("which mode?")
+        XCTAssertTrue(text(containing: "Echo: which mode?").waitForExistence(timeout: 30))
+        XCTAssertEqual(popup.value as? String, "Read-Only", "the mode snapped back after the first message")
+    }
+
+    func testSidebarToggleShortcut() {
+        let search = app.webViews.textFields["Search chats"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        app.typeKey("s", modifierFlags: [.command, .control])
+        expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: search)
+        waitForExpectations(timeout: 10)
+        app.typeKey("s", modifierFlags: [.command, .control])
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: search)
+        waitForExpectations(timeout: 10)
+    }
+}

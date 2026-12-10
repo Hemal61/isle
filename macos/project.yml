@@ -1,0 +1,55 @@
+# XcodeGen spec for the native shell's UI tests (XCUITest needs an Xcode project; SwiftPM can't
+# host a UI-test bundle). The app target builds the same sources as Package.swift.
+#   brew install xcodegen && xcodegen --spec project.yml   (or: make shell-ui-test)
+# The generated IsleUITests.xcodeproj is not committed.
+name: IsleUITests
+options:
+  bundleIdPrefix: com.hemal.isle
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_IDENTITY: "-"          # ad-hoc: no Apple developer account needed, locally or in CI
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  IsleShell:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/IsleShell
+    settings:
+      base:
+        # Its own bundle id, so a test run never shares preferences or window state with the
+        # real Isle (com.hemal.isle) on your Mac.
+        PRODUCT_BUNDLE_IDENTIFIER: com.hemal.isle.uitests.app
+        PRODUCT_NAME: Isle
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: UITests/App-Info.plist
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+  IsleShellUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: UITests
+        excludes: ["*.plist", "*.py"]
+    dependencies:
+      - target: IsleShell
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hemal.isle.uitests.runner
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: IsleShell
+schemes:
+  IsleShellUITests:
+    build:
+      targets:
+        IsleShell: all
+        IsleShellUITests: [test]
+    test:
+      targets:
+        - IsleShellUITests
