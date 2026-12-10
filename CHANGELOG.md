@@ -4,12 +4,7 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
-### Added
-- **Browser tests for the web UI** (`make ui-test`, CI job "Web UI tests (Playwright)"): real Chromium against the real server and a scripted fake model. They cover offline loading (no outside requests), streaming replies, tool cards and diffs, ask-mode approve/deny, stop, artifacts, search, shortcuts and narrow windows, and fail on any page error.
-- CI runs the macOS test job on every pull request (it was weekly only), and fails if coverage drops below 75%.
-
 ### Fixed
-- Picking a permission mode or effort level before the first message of a new chat was ignored: the new chat reset the picker before saving, so the chat stayed in "Ask" (found by the new browser tests).
 - **Wrong "Claude is using this model" pop-up.** Isle's own model server on port 8080 (started by Isle) wasn't recognised as Isle's, and the app-name lookup matched "claude" inside the project folder name `iclaude`. Now Isle's own servers (any child of Isle) are never "another app"; only the process listening on a port counts as its server; names come from the server's ancestry or working folder (Pattern Tutor), never from a Claude app or folder names, falling back to "another app (mlx_lm.server, pid N)"; the size shown is the model's, not the server's RSS; and there is no pop-up when the server Isle is set up to use already has the model. Remembered choices for "Claude" are cleared.
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).
 - Windows 900 px wide or less squeezed the chat into a 260-px column; the sidebar now floats over the chat and closes after a pick.
@@ -21,6 +16,8 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 ### Changed
 - Sidebar chat rows give the title the room: the delete button overlays on hover, a tiny context ring shows only on the active chat, and the full title is a tooltip.
 - New chats get a short (about 5-word) title from the first message instead of a raw prefix.
+- **Browser tests for the web UI** (`make ui-test`, CI job "Web UI tests (Playwright)"): real Chromium against the real server and a scripted fake model. They cover offline loading (no outside requests), streaming replies, tool cards and diffs, ask-mode approve/deny, stop, artifacts, search, shortcuts and narrow windows, and fail on any page error. They found that a permission mode or effort picked before the first message of a new chat was lost (fixed).
+- CI runs the macOS test job on every pull request (it was weekly only), and fails if coverage drops below 75%. `make check` runs everything CI checks.
 
 ## 0.1.0 (2026-12-02)
 

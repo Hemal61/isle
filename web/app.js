@@ -1724,10 +1724,10 @@ function bind() {
   $("#chat-title").oninput = fitTitle;
   $("#chat-title").onchange = async (e) => { if (S.chat) { await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { title: e.target.value } }); loadChats(); } };
   $("#mode").onchange = async (e) => {
-    const mode = e.target.value;  // read first: a new chat resets the picker to its own (default) mode
+    const mode = e.target.value;  // read first: making a new chat resets the menu to its default
     if (!S.chat) await newChat();
+    $("#mode").value = mode;
     S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { mode } });
-    showChatMeta();
   };
   $("#workdir").onclick = async () => {
     if (!S.chat) return;
@@ -1789,7 +1789,7 @@ function bind() {
   ringBtn.addEventListener("mouseenter", showPop); ringBtn.addEventListener("focus", showPop);
   ringBtn.addEventListener("mouseleave", hidePop); ringBtn.addEventListener("blur", hidePop);
   $("#effort").onchange = async (e) => {
-    const effort = e.target.value;  // read first, as for the mode picker
+    const effort = e.target.value;  // read first, as above
     if (!S.chat) await newChat();
     S.chat = await api(`/api/chats/${S.chat.id}`, { method: "PATCH", body: { effort } });
     showEffort();

@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help setup lint format typecheck test cov ui-test check eval app run clean
+.PHONY: help setup lint format typecheck test cov eval app run clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -28,6 +28,7 @@ test: ## Run the test suite
 cov: ## Tests with a coverage report
 	$(UV) run --group ci pytest -q --cov --cov-report=term
 
+.PHONY: ui-test check
 ui-test: ## Browser tests of the web UI (Playwright + Chromium, installed into .venv and its cache)
 	$(UV) run --group ui playwright install chromium
 	$(UV) run --group ui pytest tests/ui -q
@@ -44,4 +45,4 @@ run: ## Start Isle in its window
 	$(UV) run --extra desktop isle
 
 clean: ## Remove caches
-	rm -rf .pytest_cache .ruff_cache .mypy_cache .coverage coverage.xml test-results
+	rm -rf .pytest_cache .ruff_cache .mypy_cache .coverage coverage.xml
