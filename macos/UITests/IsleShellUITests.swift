@@ -50,6 +50,25 @@ final class IsleShellUITests: XCTestCase {
         XCTAssertFalse(pageTitle.exists && pageTitle.isHittable)
     }
 
+    /// Every toolbar control must be clickable: none may sit under another (e.g. the centred title).
+    func testToolbarControlsDoNotOverlap() {
+        let toolbar = app.toolbars.firstMatch
+        let controls = toolbar.descendants(matching: .any).allElementsBoundByIndex.filter {
+            [.button, .popUpButton, .menuButton, .textField].contains($0.elementType) && !$0.frame.isEmpty
+        }
+        let described = controls.map { "\($0.elementType.rawValue) '\($0.label)' \($0.frame)" }
+            .joined(separator: "\n")
+        let window = app.windows.firstMatch.frame
+        for (i, a) in controls.enumerated() {
+            for b in controls[(i + 1)...] where a.frame.intersects(b.frame) {
+                // a control inside a toolbar item group can contain its own button: only flag siblings
+                if a.frame.contains(b.frame) || b.frame.contains(a.frame) { continue }
+                XCTFail("toolbar controls overlap: '\(a.label)' \(a.frame) and '\(b.label)' \(b.frame) "
+                        + "in a window \(window)\n\(described)")
+            }
+        }
+    }
+
     func testSendingAMessageShowsTheReply() {
         send("hello from xcuitest")
         XCTAssertTrue(text(containing: "Echo: hello from xcuitest").waitForExistence(timeout: 30),
@@ -73,6 +92,7 @@ final class IsleShellUITests: XCTestCase {
 
     func testPermissionModeFromTheToolbarReachesThePage() {
         let popup = app.toolbars.popUpButtons["Permission mode"]
+        XCTAssertTrue(popup.isHittable, "the mode menu is covered: \(app.toolbars.firstMatch.debugDescription)")
         popup.click()
         popup.menuItems["Read-Only"].click()
         // the page saves the mode and sends its state back; the popup must still show it
