@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,9 @@ from isle.secrets_store import MemoryStore
 from isle.skills import SkillLibrary
 from isle.storage import Memory, Store
 from isle.tools import BUILTIN_TOOLS
+
+# Browser tests need Playwright (the "ui" dependency group): `make ui-test` runs them.
+collect_ignore = [] if importlib.util.find_spec("playwright") else ["ui"]
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
