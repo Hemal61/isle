@@ -77,6 +77,16 @@ jobs:
         env:
           ISLE_UITEST_RESULTS: ${{ runner.temp }}/UITests.xcresult
         run: ./macos/run_ui_tests.sh
+      - name: Show why tests failed
+        if: failure()
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/UITests.xcresult" --compact \
+            | python3 -c 'import json,sys
+          def walk(n, path=""):
+              name = path + "/" + n.get("name", "")
+              if n.get("nodeType") == "Failure Message": print("FAIL", path, "::", n.get("name"))
+              for c in n.get("children", []): walk(c, name)
+          for t in json.load(sys.stdin).get("testNodes", []): walk(t)' || true
       - name: Keep the test results (screenshots, logs) of failures
         if: failure()
         uses: actions/upload-artifact@v4
