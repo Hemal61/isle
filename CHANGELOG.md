@@ -26,6 +26,8 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 ### Changed
 - Sidebar chat rows give the title the room: the delete button overlays on hover, a tiny context ring shows only on the active chat, and the full title is a tooltip.
 - New chats get a short (about 5-word) title from the first message instead of a raw prefix.
+- **Browser tests for the web UI** (`make ui-test`, CI job "Web UI tests (Playwright)"): real Chromium against the real server and a scripted fake model. They cover offline loading (no outside requests), streaming replies, tool cards and diffs, ask-mode approve/deny, stop, artifacts, search, shortcuts and narrow windows, and fail on any page error. They found that a permission mode or effort picked before the first message of a new chat was lost (fixed).
+- CI runs the macOS test job on every pull request (it was weekly only), and fails if coverage drops below 75%. `make check` runs everything CI checks.
 
 ## 0.1.0 (2026-12-02)
 
