@@ -48,28 +48,36 @@ jobs:
           name: coverage
           path: coverage.xml
 
-  native-shell:
-    # One Mac for build, unit and UI tests: macOS runners are scarce, and a second Mac job
-    # kept waiting for a runner that never came.
-    name: Native shell (build, unit and UI tests)
+  macos:
+    # Everything that needs a Mac runs in this one job: Apple Silicon runners are scarce, and a
+    # second Mac job in the same run often waited for a runner that never came.
+    name: Tests (macOS, Apple Silicon)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build
-        working-directory: macos
-        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode build -quiet
-      - name: Swift unit tests
-        working-directory: macos
-        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked
+      # the "desktop" extra brings PyObjC (PDFKit, Vision, AppKit), as in the real app
+      - run: uv sync --locked --group ci --extra desktop
+      - name: pytest (including macOS-only tests)
+        run: uv run pytest -q
+      - name: Native shell build
+        if: success() || failure()
+        working-directory: macos
+        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode build -quiet
+      - name: Native shell unit tests (Swift)
+        if: success() || failure()
+        working-directory: macos
+        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
       - name: Install XcodeGen
+        if: success() || failure()
         run: brew install xcodegen
       - name: Let UI tests drive the app without an approval prompt
+        if: success() || failure()
         run: sudo automationmodetool enable-automationmode-without-authentication
-      - name: XCUITest against a scripted backend
+      - name: Native UI tests (XCUITest against a scripted backend)
+        if: success() || failure()
         env:
           ISLE_UITEST_RESULTS: ${{ runner.temp }}/UITests.xcresult
         run: ./macos/run_ui_tests.sh
@@ -90,19 +98,6 @@ jobs:
           name: xcuitest-results
           path: ${{ runner.temp }}/UITests.xcresult
           retention-days: 14
-
-  macos:
-    name: Tests (macOS, Apple Silicon)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      # the "desktop" extra brings PyObjC (PDFKit, Vision, AppKit), as in the real app
-      - run: uv sync --locked --group ci --extra desktop
-      - name: pytest (including macOS-only tests)
-        run: uv run pytest -q
 
   ui:
     name: Web UI tests (Playwright)
