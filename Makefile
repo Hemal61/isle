@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help setup lint format typecheck test cov eval app run shell shell-test native clean
+.PHONY: help setup lint format typecheck test cov eval eval-hard app run shell shell-test native clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -35,8 +35,11 @@ ui-test: ## Browser tests of the web UI (Playwright + Chromium, installed into .
 
 check: lint cov ui-test ## Everything CI checks, before you push
 
-eval: ## Run the 20-task agent eval against the configured model
+eval: ## Run the 20-task basic agent eval against the configured model
 	$(UV) run isle-eval
+
+eval-hard: ## Run the 20 harder tasks, 3 times each (reports pass rate and pass-every-run)
+	$(UV) run isle-eval --suite hard --repeat 3
 
 app: ## Build Isle.app (the double-click launcher)
 	./launcher/make_app.sh

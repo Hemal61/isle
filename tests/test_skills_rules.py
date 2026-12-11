@@ -59,7 +59,7 @@ async def test_the_model_is_pointed_at_the_matching_skill_and_loads_it(workdir: 
 
     def first(messages: list[dict[str, Any]]):
         seen["system"] = messages[0]["content"]
-        if "Likely useful for this request: python-project" in messages[0]["content"]:
+        if "Skills likely useful for this request: python-project" in messages[-1]["content"]:
             return call("load_skill", {"name": "python-project"})
         return say("no skill")
 

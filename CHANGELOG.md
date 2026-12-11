@@ -6,15 +6,16 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ### Added
 - **Native macOS app** in `macos/`: a Swift/AppKit app built with xcodebuild that runs the Python backend as a child process (or reuses one already running) and shows the UI in a WKWebView. One native toolbar row holds the sidebar and new-chat buttons, the chat title (centred, click to rename), the working folder and rules menu, the model picker, permission mode, context ring, refresh and artifacts; the page's own top bar is hidden. Native menu bar (⌘N, ⌃⌘S, ⌘, and more), native alert/confirm/prompt sheets, file pickers and downloads, the per-launch token in the URL fragment, the Lit i icon, an error sheet with **Show Log**, and the same post-self-update health check and rollback as the launcher. `make shell`, `make shell-test`, `make native` / `Switch Isle to native.command` (puts it in the Dock's Isle.app), and a CI job that builds and tests it.
+- **Search past chats.** A full-text index over what you and the model said in every chat (built once from your existing chats, then kept up to date). The agent gets a `search_chats` tool for questions like "what did we decide about the database last week?". Tool output and Isle's internal notes are left out.
+- **Harder eval suite.** `isle-eval --suite hard --repeat 3` (or `make eval-hard`) runs 20 longer tasks: multi-file refactors, two-bug debugging, a spec to implement, log and CSV analysis, a follow-up turn, a slow function, an import cycle, an ambiguous request and a prompt injection in a file. Reports add the pass rate, tasks that passed every run, and per-run steps, seconds and prompt tokens.
 
 ### Changed
 - The pywebview launcher is now `Isle (legacy).app` with its own bundle id, `com.hemal.isle.legacy`; `com.hemal.isle` is the native app.
 - `/api/status` reports who owns the backend (`owner`). The legacy launcher never asks a backend the native app started to quit; it brings the native app forward instead.
+- **Faster multi-step tasks.** The system prompt no longer changes from step to step (it held the time to the minute, the plan and a per-request skill hint), so the model server can reuse its cached work instead of re-reading the whole chat each step. The plan and skill hint now go in a short note after the messages.
 
 ### Fixed
 - Changing the permission mode or effort with no chat open created a chat but saved the default instead of your choice.
-
-### Fixed
 - **Wrong "Claude is using this model" pop-up.** Isle's own model server on port 8080 (started by Isle) wasn't recognised as Isle's, and the app-name lookup matched "claude" inside the project folder name `iclaude`. Now Isle's own servers (any child of Isle) are never "another app"; only the process listening on a port counts as its server; names come from the server's ancestry or working folder (Pattern Tutor), never from a Claude app or folder names, falling back to "another app (mlx_lm.server, pid N)"; the size shown is the model's, not the server's RSS; and there is no pop-up when the server Isle is set up to use already has the model. Remembered choices for "Claude" are cleared.
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).
 - Windows 900 px wide or less squeezed the chat into a 260-px column; the sidebar now floats over the chat and closes after a pick.
