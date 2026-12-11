@@ -45,6 +45,7 @@ Emit = Callable[[dict[str, Any]], Awaitable[None]]
 AskPermission = Callable[[dict[str, Any]], Awaitable[bool]]
 
 ATTACH_MARK = "Attached files (saved in the working folder):"
+NOTE_MARK = "[Isle note, not from the user: the current state of this task]"
 
 SYSTEM_PROMPT = """You are Isle, a careful and capable assistant running fully offline on the user's Mac.
 You help with coding, writing, analysis and everyday tasks, and you can act through tools.
@@ -144,11 +145,15 @@ class Agent:
 
     # ------------------------------------------------------------------ prompt
     def build_system(self, conv: Conversation) -> str:
+        """The system prompt. It must stay byte-for-byte the same from step to step: the model
+        server reuses its cached work for any prefix it has seen before, so a prompt that changes
+        (a clock, the plan, a per-request hint) makes it re-read the whole chat on every step.
+        Anything that changes during a chat goes in ``turn_note`` instead, after the messages."""
         parts = [self.system_prompt.strip()]
         parts.append(
             "## Environment\n"
             f"- Working folder: {conv.workdir}\n"
-            f"- Date: {datetime.now():%A %d %B %Y, %H:%M}\n"
+            f"- Date: {datetime.now():%A %d %B %Y}\n"
             f"- System: {platform.system()} {platform.machine()}\n"
             f"- Permission mode: {conv.mode}"
             + (" (read-only: you cannot change files or run commands)" if conv.mode == "readonly" else "")
@@ -162,6 +167,16 @@ class Agent:
         if self.services.rules:
             parts.append(self.services.rules)
         if self.services.skills is not None and "load_skill" in self.tools:
+            sk = self.services.skills.prompt_section()
+            if sk:
+                parts.append(sk)
+        return "\n\n".join(parts)
+
+    def turn_note(self, conv: Conversation) -> str:
+        """What changes during a chat (the current plan, skills that fit the latest request).
+        It is sent after the messages, so everything before it stays cached."""
+        parts: list[str] = []
+        if self.services.skills is not None and "load_skill" in self.tools:
             last = next(
                 (
                     m.get("content")
@@ -170,14 +185,17 @@ class Agent:
                 ),
                 "",
             )
-            sk = self.services.skills.prompt_section(last if isinstance(last, str) else "")
-            if sk:
-                parts.append(sk)
+            hits = self.services.skills.suggest(last) if isinstance(last, str) and last else []
+            if hits:
+                names = ", ".join(hits)
+                parts.append(f"Skills likely useful for this request: {names} (load it before you start).")
         if conv.todos:
             marks = {"pending": "[ ]", "in_progress": "[~]", "done": "[x]"}
             plan = "\n".join(f"{marks.get(t['status'], '[ ]')} {t['content']}" for t in conv.todos)
-            parts.append("## Current plan\n" + plan)
-        return "\n\n".join(parts)
+            parts.append("Current plan:\n" + plan)
+        if not parts:
+            return ""
+        return NOTE_MARK + "\n" + "\n\n".join(parts)
 
     def model_messages(self, conv: Conversation) -> list[dict[str, Any]]:
         msgs: list[dict[str, Any]] = [{"role": "system", "content": self.build_system(conv)}]
@@ -198,6 +216,9 @@ class Agent:
             if m.get("ui_only"):
                 continue
             msgs.append(to_model(m))
+        note = self.turn_note(conv)
+        if note:
+            msgs.append({"role": "user", "content": note})
         return msgs
 
     def tool_schemas(self, conv: Conversation) -> list[dict[str, Any]]:
@@ -207,7 +228,7 @@ class Agent:
         """Tokens in use, and what they are made of (for the context meter)."""
         r = self.counter.ratio
         tok = lambda text: int(len(text) / 3.5 * r)  # noqa: E731
-        system_full = self.build_system(conv)
+        system_full = self.build_system(conv) + self.turn_note(conv)
         memory = self.services.memory.combined(conv.project_id) if self.services.memory is not None else ""
         tools = json.dumps(self.tool_schemas(conv)) if self.tools else ""
         messages, attachments = 0, 0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from .base import Tool, ToolContext, ToolResult, obj
@@ -44,6 +45,26 @@ async def load_skill(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         names = ", ".join(s.name for s in skills.list()) or "none"
         return ToolResult(f"No skill named {args['name']!r}. Available: {names}", is_error=True)
     return ToolResult(f"# Skill: {skill.name}\n\n{skill.body}")
+
+
+async def search_chats(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+    store = ctx.services.get("store")
+    if store is None:
+        return ToolResult("Chat search is not available here.", is_error=True)
+    limit = max(1, min(int(args.get("limit") or 8), 20))
+    scope = ctx.project_id if args.get("this_project_only") else None
+    hits = store.search_messages(
+        args["query"], limit=limit, exclude_chat=ctx.chat_id or None, project_id=scope
+    )
+    if not hits:
+        return ToolResult(f"No earlier chats mention {args['query']!r}.")
+    lines = []
+    for h in hits:
+        when = datetime.fromtimestamp(h["updated"]).strftime("%d %b %Y")
+        who = {"user": "user", "assistant": "you"}.get(h["role"], "chat")
+        snippet = " ".join(str(h["snippet"]).split())
+        lines.append(f'- "{h["title"]}" ({when}, {who}): {snippet}')
+    return ToolResult(f"{len(hits)} matches in earlier chats, best first:\n" + "\n".join(lines))
 
 
 async def subagent(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -93,6 +114,21 @@ TOOLS = [
         obj({"name": {"type": "string"}}, ["name"]),
         "meta",
         load_skill,
+    ),
+    Tool(
+        "search_chats",
+        "Search the user's earlier chats in Isle by keywords (what was decided, said or made before). "
+        "Use it when the user refers to a past conversation. Returns matching snippets with chat titles.",
+        obj(
+            {
+                "query": {"type": "string", "description": "A few distinctive keywords"},
+                "limit": {"type": "integer", "default": 8},
+                "this_project_only": {"type": "boolean", "default": False},
+            },
+            ["query"],
+        ),
+        "read",
+        search_chats,
     ),
     Tool(
         "subagent",
