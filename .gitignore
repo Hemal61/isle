@@ -70,4 +70,5 @@ Publish Isle.command
 macos/build/
 macos/.build/
 macos/.build-xcode/
+macos/*.xcodeproj/
 *.profraw

@@ -50,6 +50,10 @@ native: ## Make the Dock's Isle the native app (keeps "Isle (legacy).app"; never
 shell: ## Build the native Swift shell (macos/build/Isle.app, ad-hoc signed)
 	./macos/make_shell_app.sh
 
+.PHONY: shell-ui-test
+shell-ui-test: ## UI tests of the native app (XCUITest; needs `brew install xcodegen`; never touches your real Isle)
+	./macos/run_ui_tests.sh
+
 shell-test: ## Swift unit tests for the native shell
 	cd macos && xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
 
