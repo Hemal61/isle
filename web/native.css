@@ -301,5 +301,7 @@ html.native #app.no-sidebar #topbar { padding-left: 78px; }
 .item:focus-visible { outline: 2px solid var(--accent-c); outline-offset: -2px; }
 
 /* ---- inside the native Swift shell: the window's NSToolbar holds the sidebar and new-chat buttons ---- */
-html.shell .side-top, html.shell #show-sidebar { display: none !important; }
+/* The native shell: its macOS toolbar holds the sidebar, new chat, title, model, mode, context and
+   artifacts controls, so the page drops its own top bar and sidebar header (one toolbar row). */
+html.shell .side-top, html.shell #show-sidebar, html.shell #topbar { display: none !important; }
 html.shell #sidebar { padding-top: 8px; }

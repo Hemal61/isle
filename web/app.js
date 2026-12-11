@@ -1283,6 +1283,11 @@ function asPopover(anchor) {
   const dlg = $("#modal"), r = anchor.getBoundingClientRect();
   dlg.classList.add("popover");
   const w = Math.min(560, window.innerWidth * 0.92);
+  if (!r.width) {  // the native shell: the button is in the macOS toolbar, just above the page's right side
+    dlg.style.setProperty("--pop-top", "6px");
+    dlg.style.setProperty("--pop-left", `${Math.max(8, window.innerWidth - w - 12)}px`);
+    return;
+  }
   dlg.style.setProperty("--pop-top", `${r.bottom + 6}px`);
   dlg.style.setProperty("--pop-left", `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`);
 }
@@ -1853,10 +1858,52 @@ function isleCommand(cmd) {
     "skills": () => openSkills(),
     "improve": () => openImprove(),
     "settings": () => openSettings(),
+    "compact": () => $("#ctx-ring").click(),
+    "workdir": () => $("#workdir").click(),
+    "rules": () => openSkills(),
   };
   (actions[cmd] || (() => {}))();
 }
 window.isleCommand = isleCommand;
+
+/* The native macOS shell (macos/) draws the toolbar itself: the page's own top bar is hidden and
+   its state is sent to the shell, which sends edits back through isleShellSet. */
+function shellState() {
+  const dot = $("#model-chip-dot"), rules = $("#rules-chip"), ringBtn = $("#ctx-ring");
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark"
+    : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return {
+    title: $("#chat-title").value,
+    model: $("#model-chip-label").textContent,
+    modelTip: $("#model-chip").title,
+    modelFit: ["green", "loaded", "amber", "red"].find((k) => dot.classList.contains(k)) || "",
+    mode: $("#mode").value,
+    ctx: parseInt($("#ring-label").textContent, 10) || 0,
+    ctxLevel: ringBtn.classList.contains("hot") ? "hot" : ringBtn.classList.contains("warm") ? "warm" : "",
+    ctxTip: $("#ctx-pop").textContent.trim(),
+    workdir: $("#workdir").textContent.replace(/^📁\s*/, ""),
+    rules: rules.classList.contains("hidden") ? "" : rules.textContent.trim(),
+    artifacts: !$("#artifacts").classList.contains("hidden"),
+    sidebar: !$("#app").classList.contains("no-sidebar"),
+    hasChat: Boolean(S.chat),
+    theme: dark ? "dark" : "light",
+  };
+}
+function isleShellSet(key, value) {
+  if (key === "title") { const i = $("#chat-title"); i.value = String(value); fitTitle(); i.dispatchEvent(new Event("change")); }
+  else if (key === "mode") { const m = $("#mode"); m.value = String(value); m.dispatchEvent(new Event("change")); }
+}
+window.isleShellSet = isleShellSet;
+function startShellBridge() {
+  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.isle;
+  if (!handler || !document.documentElement.classList.contains("shell")) return;
+  let last = "";
+  const push = () => { const s = JSON.stringify(shellState()); if (s !== last) { last = s; handler.postMessage(s); } };
+  setInterval(push, 400);  // cheap: one small diff check, sent only when something changed
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", push);
+  push();
+}
 
 (async function init() {
   try { setTheme(localStorage.getItem("isle-theme") || "auto"); } catch {}
@@ -1872,5 +1919,6 @@ window.isleCommand = isleCommand;
   const id = location.hash.slice(1);
   if (id && S.chats.some((c) => c.id === id)) await loadChat(id);
   else showChatMeta();
+  startShellBridge();
   $("#input").focus();
 })();

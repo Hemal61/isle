@@ -1,10 +1,11 @@
 #!/bin/bash
-# Builds Isle.app (the double-click launcher) next to this project.
-# Usage: ./launcher/make_app.sh            -> creates ./Isle.app
-# You can then drag Isle.app to your Dock or Applications folder; it remembers where the project lives.
+# Builds "Isle (legacy).app", the pywebview launcher, next to this project.
+# Usage: ./launcher/make_app.sh            -> creates "./Isle (legacy).app"
+# The main app is the native shell (./Isle.app, built by launcher/install_native.sh). This one is the
+# fallback: it has its own bundle id (com.hemal.isle.legacy), so macOS never mixes the two up.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$HERE/Isle.app"
+APP="$HERE/Isle (legacy).app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$HERE/assets/logo/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
@@ -17,8 +18,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key><string>Isle</string>
-  <key>CFBundleDisplayName</key><string>Isle</string>
-  <key>CFBundleIdentifier</key><string>com.hemal.isle</string>
+  <key>CFBundleDisplayName</key><string>Isle (legacy)</string>
+  <key>CFBundleIdentifier</key><string>com.hemal.isle.legacy</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
