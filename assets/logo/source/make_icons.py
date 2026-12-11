@@ -11,6 +11,9 @@ Writes, under assets/logo/:
   isle-1024.png, isle-256.png
   AppIcon.icns             used by launcher/make_app.sh and macos/make_shell_app.sh
   AppIcon.appiconset/      Xcode asset catalog icon set (all macOS sizes)
+  AppIcon.icon/            Icon Composer icon (macOS 26+). macos/make_shell_app.sh compiles it with
+                           actool into Assets.car, so the Dock shows it full-bleed instead of
+                           putting the old-style icon inside a gray rounded frame.
 """
 
 from __future__ import annotations
@@ -83,6 +86,35 @@ def svg(small: bool = False) -> str:
 """
 
 
+def hex_to_srgb(color: str) -> str:
+    r, g, b = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return f"srgb:{r:.5f},{g:.5f},{b:.5f},1.00000"
+
+
+def icon_composer() -> tuple[str, str]:
+    """The Icon Composer package: the gradient is the icon's fill, the Atoll is its one layer.
+
+    macOS draws the squircle, glass and shadow itself, so the layer is the bare glyph on a
+    1024 canvas. Returns (icon.json, Assets/atoll.svg).
+    """
+    glyph = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  {atoll(ring_r=220, ring_w=110, core_r=70)}
+</svg>
+"""
+    spec = {
+        "fill": {"linear-gradient": [hex_to_srgb(TOP), hex_to_srgb(BOTTOM)]},
+        "groups": [
+            {
+                "layers": [{"image-name": "atoll.svg", "name": "atoll"}],
+                "shadow": {"kind": "neutral", "opacity": 0.5},
+                "translucency": {"enabled": True, "value": 0.5},
+            }
+        ],
+        "supported-platforms": {"squares": "shared"},
+    }
+    return json.dumps(spec, indent=2) + "\n", glyph
+
+
 def png(markup: str, size: int) -> bytes:
     raw = bytes(resvg_py.svg_to_bytes(svg_string=markup, width=size, height=size))
     buf = io.BytesIO()
@@ -116,6 +148,11 @@ def main() -> None:
     (iconset / "Contents.json").write_text(
         json.dumps({"images": images, "info": {"author": "xcode", "version": 1}}, indent=2) + "\n"
     )
+
+    spec, glyph = icon_composer()
+    (LOGO / "AppIcon.icon" / "Assets").mkdir(parents=True, exist_ok=True)
+    (LOGO / "AppIcon.icon" / "icon.json").write_text(spec)
+    (LOGO / "AppIcon.icon" / "Assets" / "atoll.svg").write_text(glyph)
 
     icns = icnsutil.IcnsFile()
     for px, key in ICNS_KEYS.items():

@@ -232,14 +232,16 @@ F_VERSION = {
     "tinypkg/__init__.py": '__version__ = "1.3.0"\n',
     "CHANGELOG.md": "# Changelog\n\n## 1.3.0\n\n- Faster parsing.\n\n## 1.2.0\n\n- First release.\n",
 }
+# 30000 items: the slow version takes ~2 s even on an M5 Pro (15000 took 0.45 s there, under the
+# 0.5 s limit, so the "before" check passed); the fix runs in about a millisecond.
 F_DEDUPE = {
     "dedupe.py": "def dedupe(items):\n"
     '    """Remove repeats, keeping the first of each, in order."""\n    out = []\n'
     "    for x in items:\n        if x not in out:\n            out.append(x)\n    return out\n",
     "test_dedupe.py": "import time\n\nfrom dedupe import dedupe\n\n\ndef test_order():\n"
     "    assert dedupe([3, 1, 3, 2, 1]) == [3, 1, 2]\n\n\ndef test_speed():\n"
-    "    items = list(range(15000)) * 2\n    t = time.perf_counter()\n"
-    "    assert dedupe(items) == list(range(15000))\n    assert time.perf_counter() - t < 0.5\n",
+    "    items = list(range(30000)) * 2\n    t = time.perf_counter()\n"
+    "    assert dedupe(items) == list(range(30000))\n    assert time.perf_counter() - t < 0.5\n",
 }
 F_CYCLE = {
     "pkg/__init__.py": "",

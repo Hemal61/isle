@@ -1,0 +1,29 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.21961,0.74118,0.97255,1.00000",
+      "srgb:0.30980,0.27451,0.89804,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "atoll.svg",
+          "name": "atoll"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
