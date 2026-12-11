@@ -5,7 +5,7 @@ description = "A local, offline AI agent app for macOS on Apple Silicon"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.165.2",
     "uvicorn>=0.30",
     "httpx>=0.27",
     "pydantic>=2.7",

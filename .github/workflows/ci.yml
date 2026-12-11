@@ -43,7 +43,7 @@ jobs:
       - run: uv sync --locked --group ci
       - name: pytest with coverage
         run: uv run pytest -q --cov --cov-report=term --cov-report=xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage.xml
@@ -93,7 +93,7 @@ jobs:
           for t in json.load(sys.stdin).get("testNodes", []): walk(t)' || true
       - name: Keep the test results (screenshots, logs) of failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xcuitest-results
           path: ${{ runner.temp }}/UITests.xcresult
@@ -114,7 +114,7 @@ jobs:
         run: uv run pytest tests/ui -q --tracing retain-on-failure --screenshot only-on-failure
       - name: Keep traces and screenshots of failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: test-results/
