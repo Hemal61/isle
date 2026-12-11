@@ -48,6 +48,18 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  native-shell:
+    name: Native shell (xcodebuild)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: macos
+        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode build -quiet
+      - name: Swift unit tests
+        working-directory: macos
+        run: xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
+
   macos:
     name: Tests (macOS, Apple Silicon)
     runs-on: macos-15

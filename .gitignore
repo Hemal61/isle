@@ -65,3 +65,9 @@ Icon?
 
 # one-off helper for publishing (not part of the app)
 Publish Isle.command
+
+# native Swift shell build output
+macos/build/
+macos/.build/
+macos/.build-xcode/
+*.profraw

@@ -4,6 +4,9 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+### Added
+- **Native macOS shell (preview)** in `macos/`: a Swift/AppKit app built with xcodebuild that runs the Python backend as a child process (or reuses one already running), shows the UI in a WKWebView under a real `NSToolbar` with sidebar and new-chat buttons, has a native menu bar (⌘N, ⌃⌘S, ⌘, and more), passes the per-launch token in the URL fragment, uses the Lit i icon, and shows a native error sheet with **Show Log** if the backend fails. `make shell`, `make shell-test`, and a CI job that builds and tests it. The pywebview launcher is still the default.
+
 ### Fixed
 - **Wrong "Claude is using this model" pop-up.** Isle's own model server on port 8080 (started by Isle) wasn't recognised as Isle's, and the app-name lookup matched "claude" inside the project folder name `iclaude`. Now Isle's own servers (any child of Isle) are never "another app"; only the process listening on a port counts as its server; names come from the server's ancestry or working folder (Pattern Tutor), never from a Claude app or folder names, falling back to "another app (mlx_lm.server, pid N)"; the size shown is the model's, not the server's RSS; and there is no pop-up when the server Isle is set up to use already has the model. Remembered choices for "Claude" are cleared.
 - Toolbar title hugged the top edge: the sidebar header and main toolbar are now the same 52-px row, centred on the traffic lights, with aligned dividers (also in the browser and with the sidebar hidden).

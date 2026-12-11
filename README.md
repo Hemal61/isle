@@ -208,6 +208,10 @@ uv run isle --no-window --no-model --port 8771        # headless, for poking the
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 
+### Native shell (preview)
+
+`make shell` builds `macos/build/Isle.app`, a Swift/AppKit window around the same UI with a native toolbar and menus; it starts the backend itself. It needs Xcode (no other installs). The pywebview `Isle.app` stays the default for now. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-shell-preview-macos).
+
 ### Evals
 
 `uv run isle-eval --name <label>` runs 20 agentic tasks (files, coding, search, shell, analysis, safety and multi-step) against the model server in your config, and writes a Markdown and JSON report to the data folder.

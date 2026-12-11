@@ -28,6 +28,9 @@ const el = (tag, attrs = {}, ...kids) => {
   try {
     if (new URLSearchParams(location.search).get("native") === "1") sessionStorage.setItem("isle-native", "1");
     if (sessionStorage.getItem("isle-native") === "1") document.documentElement.classList.add("native");
+    // Inside the Swift shell (?shell=1) the window's own toolbar has the sidebar and new-chat buttons.
+    if (new URLSearchParams(location.search).get("shell") === "1") sessionStorage.setItem("isle-shell", "1");
+    if (sessionStorage.getItem("isle-shell") === "1") document.documentElement.classList.add("shell");
   } catch {}
 })();
 
