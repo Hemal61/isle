@@ -7,7 +7,7 @@
   - download the Auto-mode models (Qwen3.6-35B-A3B, Gemma 4 26B-A4B) and smoke-test vision through mlx-vlm
   - test the managed model start and stop with Pattern Tutor closed
   - a native macOS UI pass (done; see [DESIGN.md](DESIGN.md))
-  - a thin native shell: a small Swift/AppKit app (in `native/`) hosting WKWebView, with a real NSVisualEffectView sidebar, unified toolbar, Settings scene, window restoration and code signing. It would start and stop the Python server as a child process, keeping today's port, token handover and Dock behaviour; pywebview stays as the fallback
+  - a thin native shell: **done** in `macos/` (Swift/AppKit, WKWebView, one native toolbar row, native menus and dialogs, backend as a child process; it is the Dock's Isle.app, with the pywebview launcher kept as `Isle (legacy).app`; see ARCHITECTURE.md). Still to do: an NSVisualEffectView sidebar drawn natively, a SwiftUI Settings scene, Developer ID signing and notarization
 
 ## Path to a product
 

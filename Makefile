@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help setup lint format typecheck test cov eval app run clean
+.PHONY: help setup lint format typecheck test cov eval eval-hard app run shell shell-test native clean
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -35,14 +35,30 @@ ui-test: ## Browser tests of the web UI (Playwright + Chromium, installed into .
 
 check: lint cov ui-test ## Everything CI checks, before you push
 
-eval: ## Run the 20-task agent eval against the configured model
+eval: ## Run the 20-task basic agent eval against the configured model
 	$(UV) run isle-eval
+
+eval-hard: ## Run the 20 harder tasks, 3 times each (reports pass rate and pass-every-run)
+	$(UV) run isle-eval --suite hard --repeat 3
 
 app: ## Build Isle.app (the double-click launcher)
 	./launcher/make_app.sh
+
+native: ## Make the Dock's Isle the native app (keeps "Isle (legacy).app"; never quits a running Isle)
+	./launcher/install_native.sh
+
+shell: ## Build the native Swift shell (macos/build/Isle.app, ad-hoc signed)
+	./macos/make_shell_app.sh
+
+.PHONY: shell-ui-test
+shell-ui-test: ## UI tests of the native app (XCUITest; needs `brew install xcodegen`; never touches your real Isle)
+	./macos/run_ui_tests.sh
+
+shell-test: ## Swift unit tests for the native shell
+	cd macos && xcodebuild -scheme IsleShell -destination 'platform=macOS' -derivedDataPath .build-xcode test -quiet
 
 run: ## Start Isle in its window
 	$(UV) run --extra desktop isle
 
 clean: ## Remove caches
-	rm -rf .pytest_cache .ruff_cache .mypy_cache .coverage coverage.xml
+	rm -rf .pytest_cache .ruff_cache .mypy_cache .coverage coverage.xml macos/build macos/.build-xcode

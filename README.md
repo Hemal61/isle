@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo/isle-256.png" width="128" alt="Isle logo: a white i with a glowing teal dot"></p>
+<p align="center"><img src="assets/logo/isle-256.png" width="128" alt="Isle logo: a white atoll ring around a solid core on a blue-to-indigo squircle"></p>
 
 <h1 align="center">Isle</h1>
 
@@ -208,9 +208,17 @@ uv run isle --no-window --no-model --port 8771        # headless, for poking the
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 
+### Native app
+
+`Isle.app` is a Swift/AppKit window around the same UI, with one native toolbar row and menus; it starts the backend itself. `make shell` builds it (needs Xcode, no other installs), and `make native` (or double-click `Switch Isle to native.command`) puts it in the Dock's Isle.app. The pywebview launcher stays available as `Isle (legacy).app`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-app-macos).
+
+![Isle's native app](docs/screenshots/native-shell.jpg)
+
 ### Evals
 
 `uv run isle-eval --name <label>` runs 20 agentic tasks (files, coding, search, shell, analysis, safety and multi-step) against the model server in your config, and writes a Markdown and JSON report to the data folder.
+
+`uv run isle-eval --suite hard --repeat 3` runs 20 harder tasks (multi-file, multi-turn, recovery, judgment and prompt-injection traps) three times each. Local models vary from run to run, so the report also counts the tasks that passed every run.
 
 | Date | Model | Score | Notes |
 | --- | --- | --- | --- |
@@ -240,10 +248,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and commit style.
 | `src/isle/secrets_store.py` | macOS Keychain |
 | `src/isle/tools/`, `permissions.py` | Built-in tools and permission modes |
 | `src/isle/skills.py`, `rules.py`, `bridge.py`, `selfupdate.py`, `attachments.py` | Skills, rules, Continue from Claude, Improve Isle, attachments |
-| `src/isle/evals.py` | The 20-task eval |
+| `src/isle/evals.py` | The eval runner and the 20 basic tasks |
+| `src/isle/evals_hard.py` | The 20 hard tasks, each with a reference solution |
 | `web/` | The UI: plain HTML, CSS and JS; libraries vendored in `web/vendor/` |
 | `assets/` | Logo, connector catalog, model comparisons |
-| `launcher/` | `make_app.sh` (builds `Isle.app`) and `rollback.sh` |
+| `launcher/` | `install_native.sh` (puts the native app at `Isle.app`), `make_app.sh` (builds `Isle (legacy).app`) and `rollback.sh` |
+| `macos/` | The native Swift/AppKit app (`make shell`) |
 | `skills/` | Bundled skills |
 | `tests/` | pytest suite with fake models and fake servers |
 

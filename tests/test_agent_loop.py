@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 
 from isle.providers.base import Completion, ToolCall
@@ -141,7 +142,7 @@ async def test_stop_button_cancels_a_running_tool(harness):
     assert "Stopped by the user" in h.tool_results()[0]["output"]
 
 
-async def test_todo_plan_is_tracked_and_shown_in_system_prompt(harness):
+async def test_todo_plan_is_tracked_and_shown_after_the_messages(harness):
     plan = {
         "todos": [
             {"content": "Read files", "status": "done"},
@@ -151,8 +152,28 @@ async def test_todo_plan_is_tracked_and_shown_in_system_prompt(harness):
     h = harness([call("todo_write", plan), say("ok")])
     await h.run("plan it")
     assert h.conv.todos[1]["status"] == "in_progress"  # enum repaired
-    system = h.provider.requests[1][0]["content"]
-    assert "[x] Read files" in system and "[~] Write fix" in system
+    second = h.provider.requests[1]
+    assert "Read files" not in second[0]["content"], "the plan must not change the system prompt"
+    note = second[-1]
+    assert note["role"] == "user" and note["content"].startswith("[Isle note")
+    assert "[x] Read files" in note["content"] and "[~] Write fix" in note["content"]
+
+
+async def test_prompt_prefix_stays_stable_across_steps(harness, workdir):
+    """The model server can only reuse its cache if every request starts with the previous one.
+    So request N+1 must begin with request N's messages (except the trailing note)."""
+    (workdir / "a.txt").write_text("hello")
+    plan = {"todos": [{"content": "Read a.txt", "status": "in_progress"}]}
+    done = {"todos": [{"content": "Read a.txt", "status": "done"}]}
+    h = harness(
+        [call("todo_write", plan), call("read_file", {"path": "a.txt"}), call("todo_write", done), say("ok")]
+    )
+    await h.run("read a.txt")
+    reqs = h.provider.requests
+    assert len(reqs) == 4
+    for prev, nxt in itertools.pairwise(reqs):
+        body = [m for m in prev if not str(m.get("content", "")).startswith("[Isle note")]
+        assert nxt[: len(body)] == body
 
 
 async def test_remember_and_memory_in_prompt(harness):
