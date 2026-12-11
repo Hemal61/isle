@@ -369,9 +369,12 @@ class SelfUpdater:
 
 
 def restart_app(app_dir: Path) -> None:
-    """Relaunch Isle after the current process quits (keeps chats: they're in the data folder)."""
-    app = app_dir / "Isle.app"
-    if sys.platform == "darwin" and app.exists():
+    """Relaunch Isle after the current process quits (keeps chats: they're in the data folder).
+
+    The native shell (Isle.app) if it is installed, otherwise the pywebview launcher.
+    """
+    app = next((a for a in (app_dir / "Isle.app", app_dir / "Isle (legacy).app") if a.exists()), None)
+    if sys.platform == "darwin" and app is not None:
         subprocess.Popen(
             ["/bin/bash", "-c", f'sleep 3; open "{app}"'],
             start_new_session=True,

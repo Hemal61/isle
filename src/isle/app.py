@@ -89,6 +89,33 @@ def _post(url: str, token: str, timeout: float = 5) -> dict[str, object] | None:
         return None
 
 
+SHELL_BUNDLE_ID = "com.hemal.isle"  # the native Swift shell; the pywebview launcher is ".legacy"
+
+
+def _get_json(url: str, token: str, timeout: float = 5) -> dict[str, object] | None:
+    req = urllib.request.Request(url, headers={"X-Isle-Token": token})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read() or b"{}")
+            return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def hand_over_action(status: dict[str, object] | None, focused: bool) -> str:
+    """What to do about an Isle already running on our port.
+
+    "focused": its window came to the front. "open-shell": the native shell owns it, so we bring
+    the shell forward and never ask its backend to quit. "quit": an older Isle without a window,
+    which we replace. The shell's backend reports ``owner: shell`` in /api/status.
+    """
+    if focused:
+        return "focused"
+    if status and status.get("owner") == "shell":
+        return "open-shell"
+    return "quit"
+
+
 def hand_over(host: str, port: int, token_file: Path) -> str:
     """Deal with an Isle that is already running. Returns "focused", "restart" or "blocked"."""
     command = listener_command(port)
@@ -101,11 +128,21 @@ def hand_over(host: str, port: int, token_file: Path) -> str:
             token = f.read_text().strip()
             break
     base = f"http://{host}:{port}"
+    status = _get_json(f"{base}/api/status", token) if token else None
+    focused = False
     if token:
         r = _post(f"{base}/api/focus", token)
-        if r and r.get("focused"):
-            log("brought the running Isle window to the front")
-            return "focused"
+        focused = bool(r and r.get("focused"))
+    action = hand_over_action(status, focused)
+    if action == "focused":
+        log("brought the running Isle window to the front")
+        return "focused"
+    if action == "open-shell":
+        log("the native Isle app owns the running Isle: bringing it forward (never quitting it)")
+        if sys.platform == "darwin":
+            with contextlib.suppress(Exception):
+                subprocess.run(["open", "-b", SHELL_BUNDLE_ID], timeout=20, check=False)
+        return "focused"
     log("an older Isle without a window is running: asking it to quit")
     _post(f"{base}/api/quit", token)
     for _ in range(100):
@@ -192,6 +229,8 @@ def main(argv: list[str] | None = None) -> None:
     rt = Runtime(paths, settings, manage_model=not args.no_model)
     rt.oauth.redirect_uri = f"http://127.0.0.1:{port}/oauth/callback"  # the real port, even with --port
     app = create_app(rt, api_token=token)
+    if os.environ.get("ISLE_OWNER") == "shell":
+        app.state.owner = "shell"  # started by the native shell (macos/): other launches never quit it
     config = uvicorn.Config(app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
     app.state.quit = lambda: setattr(server, "should_exit", True)

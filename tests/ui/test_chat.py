@@ -1,0 +1,163 @@
+"""The core flows in a real browser: load, chat with streaming, tool cards, permissions, sidebar."""
+
+from __future__ import annotations
+
+from playwright.sync_api import Page, expect
+
+from isle.providers.fake import call, say
+
+from .isle_ui_server import TOKEN, IsleServer
+
+
+def set_mode(page: Page, mode: str) -> None:
+    """Pick a permission mode and wait until the server has saved it."""
+    with page.expect_response(lambda r: r.request.method == "PATCH" and "/api/chats/" in r.url):
+        page.locator("#mode").select_option(mode)
+
+
+def test_page_loads_offline_with_no_external_requests(isle_server: IsleServer, page: Page) -> None:
+    outside: list[str] = []
+    local = (isle_server.url, "data:", "blob:")
+    page.on("request", lambda r: None if r.url.startswith(local) else outside.append(r.url))
+    page.goto(f"{isle_server.url}/#t={TOKEN}")
+    expect(page.locator("#input")).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    assert not outside, f"the page reached outside this Mac: {outside}"
+    assert "#t=" not in page.url, "the launch token must be removed from the address"
+
+
+def test_send_a_message_and_see_the_streamed_reply(isle: Page, isle_server: IsleServer) -> None:
+    isle_server.script([say("Hello from the **fake** model.")])
+    isle.locator("#input").fill("Hi there")
+    isle.locator("#input").press("Enter")
+    expect(isle.locator(".msg.user").last).to_contain_text("Hi there")
+    reply = isle.locator(".msg.assistant").last
+    expect(reply).to_contain_text("Hello from the fake model.")
+    expect(reply.locator("strong")).to_have_text("fake")  # markdown rendered, not raw
+    expect(isle.locator("#send")).to_be_visible()  # back to idle: stop button hidden again
+    expect(isle.locator("#stop")).to_be_hidden()
+    expect(isle.locator("#chat-list")).to_contain_text("Hi there")
+
+
+def test_tool_call_shows_a_card_with_its_diff(isle: Page, isle_server: IsleServer) -> None:
+    set_mode(isle, "auto")
+    isle_server.script([call("write_file", {"path": "hi.txt", "content": "hello"}), say("Wrote hi.txt.")])
+    isle.locator("#input").fill("Please write hi.txt")
+    isle.locator("#send").click()
+    expect(isle.locator(".msg.assistant").last).to_contain_text("Wrote hi.txt.")
+    card = isle.get_by_text("write_file").first
+    expect(card).to_be_visible()
+    card.click()
+    expect(isle.get_by_text("+hello").first).to_be_visible()
+
+
+def test_ask_mode_asks_before_writing(isle: Page, isle_server: IsleServer) -> None:
+    set_mode(isle, "ask")
+    isle_server.script([call("write_file", {"path": "a.txt", "content": "x"}), say("Done.")])
+    isle.locator("#input").fill("write a.txt")
+    isle.locator("#input").press("Enter")
+    reply = isle.locator(".msg.assistant").last
+    expect(reply).to_contain_text("Allow write_file?")
+    expect(isle.get_by_role("button", name="Deny")).to_be_visible()
+    expect(reply).not_to_contain_text("Done.")  # nothing happens until the person answers
+    isle.get_by_role("button", name="Allow once").click()
+    expect(reply).to_contain_text("Done.")
+    expect(isle.get_by_role("button", name="Allow once")).to_have_count(0)
+
+
+def test_deny_stops_the_write(isle: Page, isle_server: IsleServer) -> None:
+    set_mode(isle, "ask")
+    isle_server.script([call("write_file", {"path": "b.txt", "content": "x"}), say("Okay, I won't.")])
+    isle.locator("#input").fill("write b.txt")
+    isle.locator("#input").press("Enter")
+    isle.get_by_role("button", name="Deny").click()
+    expect(isle.locator(".msg.assistant").last).to_contain_text("Okay, I won't.")
+    assert isle_server.rt.store.list_chats(), "the chat was saved"
+
+
+def test_new_chat_and_search(isle: Page, isle_server: IsleServer) -> None:
+    isle_server.script([say("first answer")])
+    isle.locator("#input").fill("apples and pears")
+    isle.locator("#input").press("Enter")
+    expect(isle.locator(".msg.assistant").last).to_contain_text("first answer")
+    isle.locator("#new-chat").click()
+    expect(isle.locator("#empty")).to_be_visible()
+    isle.locator("#chat-search").fill("zzz-nothing")
+    expect(isle.locator("#chat-list")).to_contain_text("No chats match")
+    isle.locator("#chat-search").fill("apples")
+    expect(isle.locator("#chat-list")).to_contain_text("apples", ignore_case=True)
+
+
+def test_settings_opens_and_closes(isle: Page) -> None:
+    isle.locator("#open-settings").click()
+    dialog = isle.locator("#modal")
+    expect(dialog).to_be_visible()
+    isle.locator("#modal-close").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_mode_picked_before_the_first_message_sticks(isle: Page, isle_server: IsleServer) -> None:
+    """Regression: on a brand-new chat the picker used to snap back to "ask" before saving."""
+    set_mode(isle, "readonly")
+    expect(isle.locator("#mode")).to_have_value("readonly")
+    chat = isle_server.rt.store.list_chats()[0]
+    assert chat.mode == "readonly"
+
+
+def test_effort_picked_before_the_first_message_sticks(isle: Page, isle_server: IsleServer) -> None:
+    with isle.expect_response(lambda r: r.request.method == "PATCH" and "/api/chats/" in r.url) as resp:
+        isle.locator('#effort-seg [data-v="max"]').click()
+    assert resp.value.json()["effort"] == "max"
+    expect(isle.locator("#effort")).to_have_value("max")
+
+
+def test_stop_button_ends_a_long_command(isle: Page, isle_server: IsleServer) -> None:
+    set_mode(isle, "auto")
+    isle_server.script([call("run_shell", {"command": "sleep 30"}), say("never reached")])
+    isle.locator("#input").fill("wait a while")
+    isle.locator("#input").press("Enter")
+    expect(isle.locator("#stop")).to_be_visible()
+    expect(isle.get_by_text("run_shell").first).to_be_visible()
+    isle.locator("#stop").click()
+    expect(isle.locator("#send")).to_be_visible(timeout=10_000)
+    expect(isle.locator(".msg.assistant").last).not_to_contain_text("never reached")
+
+
+def test_code_block_opens_in_the_artifacts_pane(isle: Page, isle_server: IsleServer) -> None:
+    isle_server.script([say("Here you go:\n\n```python\nprint('hi from isle')\n```\n")])
+    isle.locator("#input").fill("show code")
+    isle.locator("#input").press("Enter")
+    reply = isle.locator(".msg.assistant").last
+    expect(reply.locator("pre code")).to_contain_text("print('hi from isle')")
+    expect(reply.locator("pre code .hljs-built_in, pre code.hljs").first).to_be_attached()  # highlighted
+    reply.get_by_role("button", name="Open").click()
+    expect(isle.locator("#artifacts")).to_be_visible()
+    expect(isle.locator("#art-body")).to_contain_text("hi from isle")
+    isle.locator("#art-close").click()
+    expect(isle.locator("#artifacts")).to_be_hidden()
+
+
+def test_keyboard_shortcut_starts_a_new_chat(isle: Page, isle_server: IsleServer) -> None:
+    isle_server.script([say("ok")])
+    isle.locator("#input").fill("hello")
+    isle.locator("#input").press("Enter")
+    expect(isle.locator(".msg.assistant").last).to_contain_text("ok")
+    isle.keyboard.press("Meta+n")
+    expect(isle.locator("#empty")).to_be_visible()
+    expect(isle.locator(".msg")).to_have_count(0)
+
+
+def test_sidebar_hides_and_shows(isle: Page) -> None:
+    isle.locator("#collapse-sidebar").click()
+    expect(isle.locator("#sidebar")).not_to_be_in_viewport()
+    isle.locator("#show-sidebar").click()
+    expect(isle.locator("#sidebar")).to_be_in_viewport()
+
+
+def test_narrow_window_still_usable(isle: Page, isle_server: IsleServer) -> None:
+    isle.set_viewport_size({"width": 700, "height": 600})
+    isle_server.script([say("small but fine")])
+    expect(isle.locator("#input")).to_be_in_viewport()
+    isle.locator("#input").fill("hi")
+    isle.locator("#send").click()
+    expect(isle.locator(".msg.assistant").last).to_contain_text("small but fine")
