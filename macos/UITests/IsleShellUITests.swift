@@ -92,9 +92,14 @@ final class IsleShellUITests: XCTestCase {
 
     func testPermissionModeFromTheToolbarReachesThePage() {
         let popup = app.toolbars.popUpButtons["Permission mode"]
-        XCTAssertTrue(popup.isHittable, "the mode menu is covered: \(app.toolbars.firstMatch.debugDescription)")
-        popup.click()
-        popup.menuItems["Read-Only"].click()
+        XCTAssertTrue(popup.isEnabled)
+        // A view inside an NSToolbarItem answers hit tests through its item, so XCUITest calls it
+        // "not hittable" even when nothing covers it (testToolbarControlsDoNotOverlap checks that).
+        // Click its centre the way a person would.
+        popup.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        let readOnlyItem = app.menuItems["Read-Only"]
+        XCTAssertTrue(readOnlyItem.waitForExistence(timeout: 5), "the mode menu did not open")
+        readOnlyItem.click()
         // the page saves the mode and sends its state back; the popup must still show it
         let readOnly = NSPredicate(format: "value == %@", "Read-Only")
         expectation(for: readOnly, evaluatedWith: popup)
