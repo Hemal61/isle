@@ -219,6 +219,8 @@ def create_app(
     app.state.rt = rt
     app.state.quit = None  # set by the launcher to a callable that stops the server
     app.state.focus = None  # set by the launcher when Isle has its own window
+    # "shell" when the native macOS shell started this backend: another launch must never quit it
+    app.state.owner = "launcher"
     app.state.open_url = webbrowser.open  # sign-in pages open in your browser (tests replace this)
     app.state.import_home = None  # where "Import from other apps" looks (None = your home folder)
     app.state.api_token = api_token or secrets.token_urlsafe(32)
@@ -286,6 +288,7 @@ def create_app(
     async def status() -> dict[str, Any]:
         return {
             "version": __version__,
+            "owner": app.state.owner,
             "model": rt.model.info(),
             "mcp": rt.mcp.status(),
             "skills": [{"name": s.name, "description": s.description} for s in rt.skills.list()],
