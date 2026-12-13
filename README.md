@@ -42,6 +42,7 @@ Isle is an AI agent app that runs entirely on your Mac. It uses local open model
 ## Highlights
 
 - **Works on your files.** It reads, writes and edits files with diffs, searches, runs commands and tests in a sandboxed folder, and keeps a plan. Every change asks first, unless you allow it.
+- **About twice as fast with a draft model.** With a small draft model downloaded, the servers Isle starts use speculative decoding: the same answers, about 2x the speed (Qwen3.8 27B: 17 → 31-36 tokens/s on an M5 Pro).
 - **Picks the model for you.** In **Auto** mode it chooses a model for each task: the strongest one for hard work, a fast one for coding loops, one that can see for pictures. It loads models when needed and unloads idle ones, after checking each fits in memory first.
 - **Respects other apps.** If another app (like Pattern Tutor) already has a model loaded, Isle asks before sharing it or using the memory, and never closes another app.
 - **Adds more tools.** A catalog of 22 verified MCP connectors (GitHub, Notion, Linear, Slack, Google Workspace, Xcode, …), plus import from Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and LM Studio. Secrets go in your Keychain.

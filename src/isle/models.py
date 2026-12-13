@@ -261,6 +261,35 @@ def weights_complete(snap: Path) -> bool:
     return any(f.is_file() for f in snap.glob("*.safetensors"))
 
 
+# Small "draft" models for speculative decoding: the drafter guesses a few tokens ahead and the
+# big model checks them all in one pass, so replies come faster with the same answers. A drafter
+# is not a model on its own, so it never shows up in the model list. They run in mlx-vlm's server.
+DRAFTERS: dict[str, str] = {
+    "mlx-community/Qwen3.8-27B-4bit": "mlx-community/Qwen3.8-27B-MTP-4bit",
+    "mlx-community/Qwen3.8-27B-8bit": "mlx-community/Qwen3.8-27B-MTP-8bit",
+}
+DRAFTER_REPOS = set(DRAFTERS.values())
+
+
+def is_drafter(model_id: str) -> bool:
+    """A draft model (MTP head and the like): never a chat model, never an Auto pick."""
+    name = model_id.split("/")[-1].lower()
+    return model_id in DRAFTER_REPOS or "-mtp-" in name or name.endswith("-mtp")
+
+
+def default_hub() -> Path:
+    return Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache" / "huggingface" / "hub")
+
+
+def local_drafter(repo: str, hub: Path | None = None) -> str | None:
+    """The drafter for ``repo`` if it is fully downloaded (never downloads anything)."""
+    drafter = DRAFTERS.get(repo)
+    if drafter is None:
+        return None
+    snaps = (hub or default_hub()) / ("models--" + drafter.replace("/", "--")) / "snapshots"
+    return drafter if any(weights_complete(s) for s in snaps.glob("*")) else None
+
+
 def scan_hf_cache(hub: Path) -> list[LocalModel]:
     """Fully downloaded models only (see ``partial_downloads`` for paused ones)."""
     out = []
@@ -272,6 +301,8 @@ def scan_hf_cache(hub: Path) -> list[LocalModel]:
             if cfg is None or weights == 0 or not weights_complete(snap):
                 continue
             repo = repo_dir.name[len("models--") :].replace("--", "/")
+            if is_drafter(repo) or str(cfg.get("model_type", "")).endswith("_mtp"):
+                continue  # a draft model only helps a bigger one; it can't chat by itself
             mlx = "quantization" in cfg or repo.startswith("mlx-community/")
             out.append(
                 LocalModel(
@@ -356,7 +387,7 @@ async def scan_servers(
                         )
                 except Exception:
                     pass
-    return out
+    return [m for m in out if not is_drafter(m.id)]
 
 
 def scan_local(home: Path | None = None) -> list[LocalModel]:

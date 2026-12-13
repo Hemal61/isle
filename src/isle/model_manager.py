@@ -62,6 +62,7 @@ class ModelManager:
             "managed": self.cfg.manage,
             "shared": self.shared,
             "context_window": self.cfg.context_window,
+            "draft_model": self.cfg.draft_model,
         }
 
     def own_pid(self) -> int | None:
@@ -72,6 +73,17 @@ class ModelManager:
             async with httpx.AsyncClient(timeout=2) as c:
                 r = await c.get(self.cfg.base_url.rstrip("/") + "/models")
                 return r.status_code < 500
+        except httpx.HTTPError:
+            return False
+
+    async def _answers(self) -> bool:
+        """A one-token reply works. Some servers (mlx-vlm) list models before the model is loaded
+        and answer chats with 503 until then; that isn't ready yet."""
+        body = {"model": self.cfg.model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1}
+        try:
+            async with httpx.AsyncClient(timeout=120) as c:
+                r = await c.post(self.cfg.base_url.rstrip("/") + "/chat/completions", json=body)
+                return r.status_code == 200
         except httpx.HTTPError:
             return False
 
@@ -103,7 +115,12 @@ class ModelManager:
         self._log = log
         log.write(f"\n=== start {time.ctime()} : {' '.join(cmd)}\n".encode())
         log.flush()
-        self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        # Offline means offline: without this, mlx-vlm's server asks huggingface.co about each model
+        # at start (it already has them all in the local cache).
+        env = {**os.environ, "HF_HUB_OFFLINE": "1"}
+        self.proc = subprocess.Popen(
+            cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env
+        )
         self.status, self.detail = "loading", "Loading the model into memory…"
         self._task = asyncio.create_task(self._wait_ready())
 
@@ -114,8 +131,10 @@ class ModelManager:
                 self.status = "error"
                 self.detail = f"Model server exited (code {self.proc.returncode}). See logs/model-server.log."
                 return
-            if await self._reachable():
+            if await self._reachable() and await self._answers():
                 self.status, self.detail = "ready", "Model loaded."
+                if self.cfg.draft_model:
+                    self.detail = "Model loaded, with a draft model for faster replies."
                 return
             await asyncio.sleep(1.0)
         self.status, self.detail = "error", "Timed out waiting for the model server."
