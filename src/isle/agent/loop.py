@@ -54,6 +54,8 @@ How to work:
 - For a task with several steps, first write a short plan with todo_write, then work through it,
   updating the plan as steps finish.
 - Use tools to look before you change things: read files before editing them, search instead of guessing.
+- When you need to look at several files or searches, request those read-only calls together in one
+  reply: they run in parallel.
 - Call tools with exactly one JSON object of arguments that matches the tool's schema.
 - Prefer edit_file for small changes; copy old_string exactly from read_file output (without line numbers).
 - After changing code, run it or its tests to check your work. If a tool returns an error, read it,
@@ -91,6 +93,19 @@ class Conversation:
         self.summary, self.context_start = summary, start
         if self.on_state:
             self.on_state(summary, start)
+
+
+@dataclass
+class _Prepared:
+    """One tool call after the guard and permission check: ready to run, or already settled."""
+
+    call_id: str
+    name: str
+    args: Any
+    raw_args: str | None = None
+    result: ToolResult | None = None  # set when the call must not run (bad call, denied, declined)
+    tool: Tool | None = None
+    ctx: ToolContext | None = None
 
 
 @dataclass
@@ -426,20 +441,21 @@ class Agent:
                 await self.emit({"type": "done", "steps": steps})
                 return final_text
 
-            for call in calls:
+            for batch in self._batches(calls):
                 if self.cancel.is_set():
-                    conv.add(
-                        {
-                            "role": "tool",
-                            "tool_call_id": call.id,
-                            "name": call.name,
-                            "content": "Stopped by the user before this ran.",
-                            "is_error": True,
-                        }
-                    )
+                    for call in batch:
+                        conv.add(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call.id,
+                                "name": call.name,
+                                "content": "Stopped by the user before this ran.",
+                                "is_error": True,
+                            }
+                        )
                     continue
-                _, ok = await self._handle_call(conv, call.id, call.name, call.arguments, recent)
-                errors_in_row = 0 if ok else errors_in_row + 1
+                for ok in await self._handle_batch(conv, batch, recent):
+                    errors_in_row = 0 if ok else errors_in_row + 1
 
             if self.cancel.is_set():
                 await self.emit({"type": "stopped"})
@@ -589,9 +605,72 @@ class Agent:
             arguments=args if isinstance(args, str) else json.dumps(args),
         )
 
+    def _is_parallel_safe(self, name: str) -> bool:
+        """Read-only tools that only look (read_file, search_files, read-only MCP tools) can run
+        side by side. Anything that writes, runs code or changes the agent's state runs alone."""
+        tool = self.tools.get(name)
+        return tool is not None and tool.kind == "read" and tool.policy != "ask"
+
+    def _batches(self, calls: list[Any]) -> list[list[Any]]:
+        """Split one reply's calls into runs: consecutive read-only calls share a batch (run in
+        parallel), every other call is a batch of its own. Order is kept."""
+        limit = max(1, self.cfg.parallel_read_tools)
+        out: list[list[Any]] = []
+        for call in calls:
+            if (
+                limit > 1
+                and out
+                and len(out[-1]) < limit
+                and self._is_parallel_safe(call.name)
+                and all(self._is_parallel_safe(c.name) for c in out[-1])
+            ):
+                out[-1].append(call)
+            else:
+                out.append([call])
+        return out
+
+    async def _handle_batch(self, conv: Conversation, batch: list[Any], recent: list[str]) -> list[bool]:
+        """Run a batch of calls. A batch of one is the normal path. A batch of read-only calls is
+        checked one by one (so any permission question is asked in order), then run concurrently,
+        and the results are recorded in the order the model asked for them."""
+        if len(batch) == 1:
+            c = batch[0]
+            _, ok = await self._handle_call(conv, c.id, c.name, c.arguments, recent)
+            return [ok]
+        prepared = [await self._prepare_call(conv, c.id, c.name, c.arguments) for c in batch]
+        await self.emit({"type": "status", "text": f"Running {len(batch)} read-only tools in parallel…"})
+
+        async def run_one(p: _Prepared) -> tuple[ToolResult, float]:
+            if p.result is not None:
+                return p.result, 0.0
+            assert p.tool is not None and p.ctx is not None
+            return await self._execute(p.tool, p.args, p.ctx)
+
+        outcomes = await asyncio.gather(*(run_one(p) for p in prepared))
+        oks: list[bool] = []
+        for p, (result, elapsed) in zip(prepared, outcomes, strict=True):
+            await self._record(conv, p.call_id, p.name, p.args, result, recent, p.raw_args, elapsed=elapsed)
+            oks.append(not result.is_error)
+        return oks
+
     async def _handle_call(
         self, conv: Conversation, call_id: str, name: str, raw_args: str, recent: list[str]
     ) -> tuple[ToolResult, bool]:
+        p = await self._prepare_call(conv, call_id, name, raw_args)
+        if p.result is not None:
+            rec = await self._record(conv, call_id, p.name, p.args, p.result, recent, p.raw_args)
+            return rec, False
+        assert p.tool is not None and p.ctx is not None
+        result, elapsed = await self._execute(p.tool, p.args, p.ctx)
+        if p.tool.name == "todo_write" and result.data:
+            conv.todos = result.data.get("todos", [])
+        return await self._record(
+            conv, call_id, p.tool.name, p.args, result, recent, elapsed=elapsed
+        ), not result.is_error
+
+    async def _prepare_call(self, conv: Conversation, call_id: str, name: str, raw_args: str) -> _Prepared:
+        """Guard, permission check and (if needed) the user's approval, without running the tool.
+        Returns either a ready-to-run call or the error result to record instead."""
         g = check_call(name, raw_args, self.tools)
         await self.emit(
             {
@@ -604,7 +683,7 @@ class Agent:
         )
         if not g.ok or g.tool is None:
             result = ToolResult(f"Error: {g.error} Fix the call and try again.", is_error=True)
-            return await self._record(conv, call_id, name, g.args, result, recent, raw_args), False
+            return _Prepared(call_id, name, g.args, raw_args, result=result)
 
         tool, args = g.tool, g.args
         ctx = ToolContext(
@@ -625,7 +704,7 @@ class Agent:
         verdict = check_permission(conv.mode, tool, args, ctx)
         if verdict.decision == "deny":
             result = ToolResult(f"Not allowed: {verdict.reason}", is_error=True)
-            return await self._record(conv, call_id, tool.name, args, result, recent), False
+            return _Prepared(call_id, tool.name, args, result=result)
         if verdict.decision == "ask":
             approved = await self.ask_permission(
                 {
@@ -642,8 +721,11 @@ class Agent:
                     "would like instead, or choose another way.",
                     is_error=True,
                 )
-                return await self._record(conv, call_id, tool.name, args, result, recent), False
+                return _Prepared(call_id, tool.name, args, result=result)
+        return _Prepared(call_id, tool.name, args, tool=tool, ctx=ctx)
 
+    async def _execute(self, tool: Tool, args: dict[str, Any], ctx: ToolContext) -> tuple[ToolResult, float]:
+        """Run one approved call; the stop button cancels it. Returns (result, seconds)."""
         run_task: asyncio.Future[ToolResult] = asyncio.ensure_future(tool.run(args, ctx))
         cancel_wait = asyncio.create_task(self.cancel.wait())
         started = time.monotonic()
@@ -659,11 +741,7 @@ class Agent:
             result = ToolResult(f"Error while running {tool.name}: {type(e).__name__}: {e}", is_error=True)
         finally:
             cancel_wait.cancel()
-        if tool.name == "todo_write" and result.data:
-            conv.todos = result.data.get("todos", [])
-        return await self._record(
-            conv, call_id, tool.name, args, result, recent, elapsed=time.monotonic() - started
-        ), not result.is_error
+        return result, time.monotonic() - started
 
     async def _record(
         self,
