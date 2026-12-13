@@ -17,6 +17,7 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 - **Faster multi-step tasks.** The system prompt no longer changes from step to step (it held the time to the minute, the plan and a per-request skill hint), so the model server can reuse its cached work instead of re-reading the whole chat each step. The plan and skill hint now go in a short note after the messages.
 
 ### Fixed
+- `make shell-test` failed after `make shell-ui-test` in the same checkout ("project IsleUITests does not contain a scheme named IsleShell"): the generated UI-test project is now removed when the UI tests finish.
 - Native UI tests couldn't find the permission-mode menu on macOS 27, which names a toolbar item's view by the item's label ("Permissions") instead of its own. The menu, model button and context ring now carry stable accessibility identifiers, which the tests use.
 - **Gray frame around the Dock icon on macOS 26 and later.** macOS puts old-style `.icns` icons inside a gray rounded frame. The Atoll icon now also ships as an Icon Composer icon (`assets/logo/AppIcon.icon`, written by `make_icons.py`), which `macos/make_shell_app.sh` compiles into `Assets.car` with `actool`, so the Dock shows it full-bleed. On an Xcode too old for `.icon` files it falls back to the plain `.icns`.
 - The hard eval `h_speed_up` passed before any work on fast Macs (the slow `dedupe` finished 15000 items in 0.45 s, under the 0.5 s limit). Its test now uses 30000 items.
