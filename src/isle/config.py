@@ -73,6 +73,9 @@ class AgentConfig(BaseModel):
     shell_timeout_s: int = 120
     sandbox: bool = True  # macOS sandbox-exec: commands may only write inside the working folder
     subagent_max_steps: int = 15
+    # Read-only tool calls from one reply (read_file, search_files, read-only MCP tools) run side
+    # by side, up to this many at once. 1 runs every call one after another.
+    parallel_read_tools: int = Field(default=4, ge=1, le=16)
 
 
 class UpdatesConfig(BaseModel):
