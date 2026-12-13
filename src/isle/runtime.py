@@ -26,7 +26,17 @@ from .mcp_client import MCPManager, default_client
 from .mcp_import import Found, for_adding, unmask
 from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
-from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, local_drafter, scan_local
+from .models import (
+    CATALOG,
+    Downloader,
+    Fit,
+    KVParams,
+    LocalModel,
+    check_fit,
+    is_drafter,
+    local_drafter,
+    scan_local,
+)
 from .pool import ModelPool, PoolError, short
 from .providers import OpenAICompatProvider, Provider
 from .router import Candidate, Route, Task, route, traits_for
@@ -531,6 +541,7 @@ class Runtime:
                 self.known_models.setdefault(m.id, m)
         ids = [m.id for m in self.known_models.values() if m.runnable and m.source in ("hf", "lmstudio")]
         ids += [m.id for m in self.known_models.values() if m.base_url]
+        ids = [i for i in ids if not is_drafter(i)]  # a draft model can't answer on its own
         if self.settings.model.model not in ids:
             ids.append(self.settings.model.model)
         loaded = self.pool.loaded()

@@ -36,7 +36,15 @@ final class IsleShellUITests: XCTestCase {
     }
 
     func send(_ message: String) {
+        // Typing needs the box to hold keyboard focus. If the app isn't frontmost (someone used the
+        // Mac during the run), bring it back and click again instead of typing into nothing.
+        var focused: Bool { messageBox.value(forKey: "hasKeyboardFocus") as? Bool ?? false }
         messageBox.click()
+        for _ in 0..<3 where !focused {
+            app.activate()
+            messageBox.click()
+        }
+        XCTAssertTrue(focused, "the message box never got keyboard focus")
         messageBox.typeText(message + "\r")
     }
 

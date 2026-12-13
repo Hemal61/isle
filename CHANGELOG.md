@@ -21,6 +21,8 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 - **Faster multi-step tasks.** The system prompt no longer changes from step to step (it held the time to the minute, the plan and a per-request skill hint), so the model server can reuse its cached work instead of re-reading the whole chat each step. The plan and skill hint now go in a short note after the messages.
 
 ### Fixed
+- **Auto could pick a draft model for short messages.** The Qwen3.8 MTP drafter (247 MB) looked like a small fast model, but it can't answer by itself. Draft models are now left out of the model list, Auto's candidates and server listings.
+- Native UI tests: typing waits until the message box really has keyboard focus (and brings the app back if someone used the Mac mid-run). `run_ui_tests.sh` lets one run at a time use the Mac (a lock; two runs fought over port 8779 and the keyboard) and warns if the Mac was just in use.
 - Model servers Isle starts now run with `HF_HUB_OFFLINE=1`, so mlx-vlm's server no longer asks huggingface.co about each model at startup.
 - A model server counts as ready only once it answers a one-token chat. mlx-vlm lists models before the weights are loaded and answers 503 until then.
 - mlx-vlm servers are now recognised as model servers (for the memory check and sharing), like mlx_lm's.

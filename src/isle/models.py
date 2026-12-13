@@ -271,6 +271,12 @@ DRAFTERS: dict[str, str] = {
 DRAFTER_REPOS = set(DRAFTERS.values())
 
 
+def is_drafter(model_id: str) -> bool:
+    """A draft model (MTP head and the like): never a chat model, never an Auto pick."""
+    name = model_id.split("/")[-1].lower()
+    return model_id in DRAFTER_REPOS or "-mtp-" in name or name.endswith("-mtp")
+
+
 def default_hub() -> Path:
     return Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache" / "huggingface" / "hub")
 
@@ -295,7 +301,7 @@ def scan_hf_cache(hub: Path) -> list[LocalModel]:
             if cfg is None or weights == 0 or not weights_complete(snap):
                 continue
             repo = repo_dir.name[len("models--") :].replace("--", "/")
-            if repo in DRAFTER_REPOS or str(cfg.get("model_type", "")).endswith("_mtp"):
+            if is_drafter(repo) or str(cfg.get("model_type", "")).endswith("_mtp"):
                 continue  # a draft model only helps a bigger one; it can't chat by itself
             mlx = "quantization" in cfg or repo.startswith("mlx-community/")
             out.append(
@@ -381,7 +387,7 @@ async def scan_servers(
                         )
                 except Exception:
                     pass
-    return out
+    return [m for m in out if not is_drafter(m.id)]
 
 
 def scan_local(home: Path | None = None) -> list[LocalModel]:

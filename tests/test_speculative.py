@@ -153,3 +153,19 @@ _real_sleep = __import__("asyncio").sleep
 
 async def _no_sleep(_: float) -> None:
     await _real_sleep(0)
+
+
+def test_auto_never_routes_to_a_drafter(paths: Paths) -> None:
+    """Regression: Auto picked the MTP drafter for short messages because it looked like a small model."""
+    from isle.models import KVParams, LocalModel, is_drafter
+
+    r = Runtime(paths, Settings(), manage_model=False)
+    r.known_models = {
+        DRAFT: LocalModel(DRAFT, "Qwen3.8-27B-MTP-4bit", "hf", "/x", 247_000_000, KVParams()),
+        QWEN: LocalModel(QWEN, "Qwen3.8-27B-4bit", "hf", "/y", 16_000_000_000, KVParams()),
+    }
+    ids = [c.id for c in r.candidates(8192)]
+    assert DRAFT not in ids and QWEN in ids
+    for short in ("hi", "thanks!", "what time is it?"):
+        assert not is_drafter(r.plan_route(None, short).model)  # type: ignore[arg-type]
+    assert is_drafter("someone/Other-27B-MTP-8bit") and not is_drafter("mlx-community/Qwen3.8-27B-4bit")
