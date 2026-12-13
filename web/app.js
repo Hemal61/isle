@@ -374,7 +374,7 @@ async function send(text) {
       case "route": if (!$(".via", live)) live.prepend(el("div", { class: "via" }, ev.label)); break;
       case "status": setStatus(ev.text); if (document.contains(waiting)) waiting.say(ev.text.replace(/…$/, "")); break;
       case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
-      case "learning": S.learning = [...(S.learning || []), ...ev.proposals]; renderLearning(); break;
+      case "learning": { const have = new Set((S.learning || []).map((x) => x.id)); S.learning = [...(S.learning || []), ...ev.proposals.filter((x) => !have.has(x.id))]; renderLearning(); break; }
       case "error": wait(false); live.append(el("div", { class: "msg error" }, ev.text)); break;
       case "stopped": wait(false); live.append(el("div", { class: "msg notice" }, "Stopped.")); break;
     }
@@ -532,8 +532,13 @@ function renderSidebar() {
     }
   }
 }
+/* Every switch of the open chat gets a number, so a slow load that finishes after you moved on
+   (for example the reload at the end of a reply, after you pressed ⌘N) can't switch you back. */
+let navSeq = 0;
 async function newChat(projectId) {
+  const seq = ++navSeq;
   const chat = await api("/api/chats", { method: "POST", body: { project_id: projectId || null } });
+  if (seq !== navSeq) return chat;
   S.chat = chat; S.messages = [];
   history.replaceState(null, "", `#${chat.id}`);
   showChatMeta(); renderAll(); loadChats();
@@ -541,7 +546,9 @@ async function newChat(projectId) {
   return chat;
 }
 async function loadChat(id, rerender = true) {
+  const seq = ++navSeq;
   const data = await api(`/api/chats/${id}`);
+  if (seq !== navSeq) return;
   S.chat = data; S.messages = data.messages;
   history.replaceState(null, "", `#${id}`);
   showChatMeta();
@@ -583,13 +590,15 @@ async function loadLearning() {
 function renderLearning() {
   const p = $("#learn-panel");
   const items = (S.learning || []).filter((x) => S.chat && x.chat_id === S.chat.id);
+  // Keep the cards already on screen (and anything you typed in them); add new ones, drop gone ones.
+  const shown = new Map([...p.querySelectorAll(".learn-item")].map((n) => [n.dataset.id, n]));
   p.replaceChildren();
   p.classList.toggle("hidden", !items.length);
   if (!items.length) return;
   p.append(el("div", { class: "learn-head" },
     el("b", {}, items.length === 1 ? "Isle suggests remembering this" : `Isle suggests remembering ${items.length} things`),
     el("span", { class: "small muted" }, " · nothing is saved until you press Save")));
-  for (const x of items) p.append(learningItem(x));
+  for (const x of items) p.append(shown.get(x.id) || learningItem(x));
 }
 function learningItem(x) {
   const skill = x.kind === "skill";
@@ -604,7 +613,7 @@ function learningItem(x) {
     S.learning = S.learning.filter((y) => y.id !== x.id);
     renderLearning(); setStatus(label); setTimeout(() => setStatus(""), 2500);
   };
-  const item = el("div", { class: "learn-item", "data-kind": x.kind },
+  const item = el("div", { class: "learn-item", "data-kind": x.kind, "data-id": x.id },
     el("div", { class: "small muted" }, skill ? `New skill: ${x.name}` : "Memory"),
     desc, text, msg,
     el("div", { class: "pbtns" },
