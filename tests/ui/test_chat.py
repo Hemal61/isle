@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from isle.providers.fake import call, say
 
@@ -196,6 +196,38 @@ def test_learning_suggestions_can_be_edited_saved_and_dismissed(isle: Page, isle
     assert "Ships on Fridays" not in isle_server.rt.memory.read(None)
 
 
+def test_saved_suggestion_does_not_come_back_from_a_late_refresh(isle: Page, isle_server: IsleServer) -> None:
+    """A refresh of the suggestions that started before you pressed Save (the chat reloads when a
+    reply ends) must not bring the saved card back when its answer arrives late."""
+    set_mode(isle, "auto")
+    proposals = {"memory": [{"note": "Deploys go to kestrel.", "scope": "global"}], "skill": None}
+    work = [call("search_files", {"glob": f"*late{i}*"}) for i in range(4)]
+    isle_server.script([*work, say("Done looking."), say(json.dumps(proposals))])
+    isle.locator("#input").fill("look around again")
+    isle.locator("#input").press("Enter")
+    panel = isle.locator("#learn-panel")
+    expect(panel).to_contain_text("Isle suggests remembering this")
+    expect(isle.locator("#send")).to_be_visible()  # the reply has finished
+    isle.wait_for_load_state("networkidle")
+    held: list[Route] = []
+    isle.route("**/api/learning?chat_id=*", lambda route: held.append(route))
+    isle.evaluate("void loadLearning()")  # a refresh that is still on its way…
+    for _ in range(100):
+        if held:
+            break
+        isle.wait_for_timeout(20)
+    assert held, "the refresh never started"
+    stale = held[0].fetch()  # the server answers now, still listing the suggestion as pending…
+    panel.get_by_role("button", name="Save").click()  # …you save it…
+    expect(panel).to_be_hidden()
+    with isle.expect_response(lambda r: "/api/learning?chat_id=" in r.url):
+        held[0].fulfill(response=stale)  # …and only then does that old answer reach the page
+    isle.unroute("**/api/learning?chat_id=*")
+    isle.wait_for_timeout(100)
+    expect(panel).to_be_hidden()
+    assert "Deploys go to kestrel." in isle_server.rt.memory.read(None)
+
+
 def test_learn_button_says_when_there_is_nothing_new(isle: Page, isle_server: IsleServer) -> None:
     isle_server.script([say("Hi!"), say('{"memory": [], "skill": null}')])
     isle.locator("#input").fill("hello")
@@ -204,3 +236,45 @@ def test_learn_button_says_when_there_is_nothing_new(isle: Page, isle_server: Is
     isle.get_by_role("button", name="What did Isle learn from this chat?").click()
     expect(isle.locator("#status-line")).to_contain_text("Nothing new to remember")
     expect(isle.locator("#learn-panel")).to_be_hidden()
+
+
+def test_shared_model_popup_asks_and_share_continues(isle: Page, isle_server: IsleServer) -> None:
+    """Auto routing meets another app's model (e.g. Pattern Tutor's): the pop-up asks first, and
+    "Share it" lets the chat go on with that model."""
+    from isle.runtime import Situation
+
+    rt = isle_server.rt
+    asked: list[int] = []
+
+    def foreign_once(plan: object, ctx: int) -> Situation | None:
+        asked.append(1)
+        if len(asked) > 1:
+            return None
+        return Situation(
+            "foreign_model",
+            "Pattern Tutor",
+            "mlx-community/Qwen3.8-27B-4bit",
+            15.2,
+            "Pattern Tutor already has Qwen3.8-27B-4bit loaded.",
+            [
+                {"id": "share", "label": "Share it"},
+                {"id": "wait", "label": "Wait"},
+                {"id": "cancel", "label": "Cancel"},
+            ],
+        )
+
+    original = rt.assess_models
+    rt.assess_models = foreign_once  # type: ignore[method-assign]
+    try:
+        isle_server.script([say("Answered with the shared model.")])
+        isle.locator("#input").fill("hello")
+        isle.locator("#input").press("Enter")
+        dialog = isle.locator("#modal")
+        expect(dialog).to_contain_text("Pattern Tutor is using this model")
+        expect(dialog).to_contain_text("Isle never stops or closes another app")
+        dialog.get_by_role("button", name="Share it").click()
+        expect(isle.locator(".msg.assistant").last).to_contain_text("Answered with the shared model.")
+        expect(dialog).not_to_be_visible()
+    finally:
+        rt.assess_models = original  # type: ignore[method-assign]
+    assert rt.settings.sharing_choices.get("Pattern Tutor") is None  # not remembered unless ticked

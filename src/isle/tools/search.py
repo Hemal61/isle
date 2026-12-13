@@ -31,9 +31,12 @@ async def search_files(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     except re.error as e:
         return ToolResult(f"Invalid regex {pattern!r}: {e}. Escape special characters.", is_error=True)
     hits: list[str] = []
+    # Paths are shown relative to the real folder: os.walk gives resolved paths, so a working
+    # folder reached through a symlink (/tmp on macOS) would otherwise show "../../private/…".
+    base = ctx.workdir.resolve()
     files = [str(root)] if root.is_file() else _walk(str(root))
     for path in files:
-        rel = os.path.relpath(path, ctx.workdir)
+        rel = os.path.relpath(path, base)
         if not (fnmatch.fnmatch(os.path.basename(path), glob) or fnmatch.fnmatch(rel, glob)):
             continue
         if rx is None:

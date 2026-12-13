@@ -62,7 +62,7 @@ const api = async (path, opts = {}) => {
 
 const S = {
   chats: [], projects: [], chat: null, messages: [], running: false,
-  attachments: [], artifacts: [], artIndex: -1, artView: "code", search: "",
+  attachments: [], artifacts: [], artIndex: -1, artView: "code", search: "", learnHandled: new Set(),
   model: { status: "off" }, learning: [],
 };
 
@@ -583,7 +583,9 @@ async function loadLearning() {
   if (!cid) { S.learning = []; renderLearning(); return; }
   try {
     const r = await api(`/api/learning?chat_id=${encodeURIComponent(cid)}`);
-    if (S.chat && S.chat.id === cid) { S.learning = r.proposals; renderLearning(); }
+    // A refresh that started before you pressed Save or Dismiss can answer late: never bring
+    // back a suggestion you have already handled.
+    if (S.chat && S.chat.id === cid) { S.learning = r.proposals.filter((x) => !S.learnHandled.has(x.id)); renderLearning(); }
   } catch { /* suggestions are optional */ }
 }
 function renderLearning() {
@@ -609,6 +611,7 @@ function learningItem(x) {
   if (scope) scope.value = x.scope;
   const msg = el("div", { class: "small err" });
   const done = (label) => {
+    S.learnHandled.add(x.id);
     S.learning = S.learning.filter((y) => y.id !== x.id);
     renderLearning(); setStatus(label); setTimeout(() => setStatus(""), 2500);
   };
