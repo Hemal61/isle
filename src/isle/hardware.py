@@ -32,7 +32,7 @@ def _sysctl_int(name: str) -> int:
 class ModelProcess:
     pid: int
     rss: int  # bytes resident
-    kind: str  # "mlx_lm" / "ollama" / "lmstudio"
+    kind: str  # "mlx_lm" (mlx_lm or mlx_vlm server) / "ollama" / "lmstudio"
     model: str = ""
     port: int = 0
     command: str = ""
@@ -93,8 +93,8 @@ def parse_model_processes(ps_text: str) -> list[ModelProcess]:
             continue
         pid, rss_kb, command = int(parts[0]), int(parts[1]), parts[2]
         kind = ""
-        if "mlx_lm.server" in command or "mlx_lm server" in command:
-            kind = "mlx_lm"
+        if any(x in command for x in ("mlx_lm.server", "mlx_lm server", "mlx_vlm.server")):
+            kind = "mlx_lm"  # an MLX model server (mlx_lm, or mlx_vlm for pictures and draft models)
         elif re.search(r"(^|/)ollama(\s|$)", command) and " runner" in command:
             kind = "ollama"
         elif "LM Studio" in command and "Helper" not in command and rss_kb > 1024 * 1024:
@@ -107,8 +107,8 @@ def parse_model_processes(ps_text: str) -> list[ModelProcess]:
         except ValueError:
             args = command.split()
         for i, a in enumerate(args):
-            if a in ("--model", "-m") and i + 1 < len(args):
-                model = args[i + 1]
+            if a in ("--model", "-m") and i + 1 < len(args) and not args[i + 1].startswith("mlx_"):
+                model = args[i + 1]  # (skips `python -m mlx_vlm.server`: that's the program, not a model)
             elif a.startswith("--model="):
                 model = a.split("=", 1)[1]
             elif a == "--port" and i + 1 < len(args) and args[i + 1].isdigit():

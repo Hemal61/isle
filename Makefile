@@ -8,7 +8,7 @@ help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
 setup: ## Install dependencies (asks nothing, changes only .venv)
-	$(UV) sync --group ci --extra desktop
+	$(UV) sync --group ci --extra desktop --inexact  # --inexact keeps mlx-vlm ("Enable image understanding")
 
 lint: ## ruff check, ruff format --check and mypy
 	$(UV) run ruff check .

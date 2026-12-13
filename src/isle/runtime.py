@@ -26,7 +26,7 @@ from .mcp_client import MCPManager, default_client
 from .mcp_import import Found, for_adding, unmask
 from .mcp_secrets import externalize, forget, rename, resolve
 from .model_manager import ModelManager
-from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, scan_local
+from .models import CATALOG, Downloader, Fit, KVParams, LocalModel, check_fit, local_drafter, scan_local
 from .pool import ModelPool, PoolError, short
 from .providers import OpenAICompatProvider, Provider
 from .router import Candidate, Route, Task, route, traits_for
@@ -133,7 +133,8 @@ class Runtime:
         )
         self.mcp_scan: dict[str, Found] = {}  # last "Import from other apps" scan
         self._mcp_task: asyncio.Task[None] | None = None
-        self.model = ModelManager(settings.model, paths.logs)
+        self.find_drafter: Callable[[str], str | None] = local_drafter
+        self.model = ModelManager(self.with_drafter(settings.model, settings.model.model), paths.logs)
         self.manage_model = manage_model
         self._fixed_provider = provider
         self.provider: Provider = provider or OpenAICompatProvider(settings.model)
@@ -387,7 +388,7 @@ class Runtime:
         comes from an app that already serves it, or runs in Isle's own server on ``port``."""
         base = self.settings.model
         if want == base.model:
-            return base.model_copy(update={"context_window": ctx})
+            return self.with_drafter(base.model_copy(update={"context_window": ctx}), want)
         lm = self.known_models.get(want)
         if lm is not None and lm.base_url:
             return base.model_copy(
@@ -417,7 +418,7 @@ class Runtime:
                 "--port",
                 str(port),
             ]
-        return base.model_copy(
+        cfg = base.model_copy(
             update={
                 "name": want.split("/")[-1],
                 "model": path,
@@ -428,6 +429,28 @@ class Runtime:
                 "vision": sees,
             }
         )
+        return self.with_drafter(cfg, want)
+
+    def with_drafter(self, cfg: ModelConfig, repo: str) -> ModelConfig:
+        """Speculative decoding for a server Isle starts itself: when ``repo`` has a downloaded
+        drafter and mlx-vlm is installed, run mlx-vlm's server with ``--draft-model``. Leaves
+        alone servers other apps run, custom commands, and setups without a drafter."""
+        if not (cfg.manage and cfg.speculative and cfg.command):
+            return cfg
+        drafter = self.find_drafter(repo)
+        if drafter is None or not vision_available():
+            return cfg
+        cmd = list(cfg.command)
+        program = os.path.basename(os.path.expanduser(cmd[0]))
+        if cmd[1:3] == ["-m", "mlx_vlm.server"]:
+            pass
+        elif program == "mlx_lm.server":
+            cmd = [sys.executable, "-m", "mlx_vlm.server", *cmd[1:]]
+        else:
+            return cfg  # a command you wrote yourself: not ours to rewrite
+        if "--draft-model" not in cmd:
+            cmd += ["--draft-model", drafter]
+        return cfg.model_copy(update={"command": cmd, "draft_model": drafter})
 
     def model_facts(self, model_id: str) -> tuple[int, KVParams] | None:
         """Weights size and attention layout, from the disk (or the catalog before a download)."""

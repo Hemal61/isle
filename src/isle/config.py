@@ -62,6 +62,10 @@ class ModelConfig(BaseModel):
     server_bin: str = "~/.local/bin/mlx_lm.server"
     thinking_switch: bool = True  # send chat_template_kwargs.enable_thinking per request (Qwen, etc.)
     vision: bool = False  # the server can take pictures (OpenAI image_url parts)
+    # Speculative decoding: when the model has a downloaded draft model (models.DRAFTERS) and
+    # mlx-vlm is installed, the servers Isle starts use it (about 2x faster, same answers).
+    speculative: bool = True
+    draft_model: str = ""  # set by Isle on the server it starts; shown in the status
 
 
 class AgentConfig(BaseModel):
