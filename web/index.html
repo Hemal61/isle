@@ -16,6 +16,7 @@
   <defs>
     <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6 3v10M3.5 5.5h1M3.5 7.5h1"/></symbol>
     <symbol id="i-compose" viewBox="0 0 16 16"><path d="M8.5 2.75H4.25a1.5 1.5 0 0 0-1.5 1.5v7.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V7.5"/><path d="M12.4 1.9l1.7 1.7L8 9.7l-2.2.5.5-2.2z"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M5.75 11.25h4.5M6.25 13.25h3.5"/><path d="M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.45.33.75.85.75 1.4v.4h3.5v-.4c0-.55.3-1.07.75-1.4A4.25 4.25 0 0 0 8 1.75z"/></symbol>
     <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2L14 14"/></symbol>
     <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.75 4.5a1.75 1.75 0 0 1 1.75-1.75h7a1.75 1.75 0 0 1 1.75 1.75v5a1.75 1.75 0 0 1-1.75 1.75H7.5L4.5 13.5v-2.25h0A1.75 1.75 0 0 1 2.75 9.5z"/></symbol>
     <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.75 4.5a1.25 1.25 0 0 1 1.25-1.25h3l1.5 1.5H13a1.25 1.25 0 0 1 1.25 1.25v6a1.25 1.25 0 0 1-1.25 1.25H3a1.25 1.25 0 0 1-1.25-1.25z"/></symbol>
@@ -146,6 +147,7 @@
 
     <div id="composer-wrap">
       <div id="todo-panel" class="hidden"></div>
+      <div id="learn-panel" class="hidden" role="region" aria-label="Suggestions to remember"></div>
       <div id="notice" class="hidden" role="status"></div>
       <div id="self-bar" class="hidden"></div>
       <div id="mem-warning" class="hidden" role="alert"></div>
@@ -161,6 +163,7 @@
           <select id="effort" class="hidden" aria-hidden="true" tabindex="-1">
             <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="max">Max</option>
           </select>
+          <button class="tb-btn" id="learn" title="What did Isle learn? Suggest memory and skills from this chat" aria-label="What did Isle learn from this chat?"><svg class="ic"><use href="#i-bulb"/></svg></button>
           <span class="muted small" id="hint"></span>
           <button class="send-btn" id="send" title="Send (Return)" aria-label="Send"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
           <button class="send-btn stop hidden" id="stop" title="Stop (⌘.)" aria-label="Stop"><svg class="ic"><use href="#i-stop"/></svg></button>

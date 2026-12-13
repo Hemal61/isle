@@ -49,6 +49,7 @@ from .mcp_auth import AuthError, NeedsClientId
 from .mcp_import import ParseError, masked, parse_servers, scan, unmask
 from .model_compare import comparison
 from .models import CATALOG, partial_downloads, scan_local, scan_servers
+from .pool import PoolError
 from .runtime import APP_DIR, Runtime
 from .selfupdate import restart_app
 from .skills import import_skill, scan_importable, skill_text, write_user_skill
@@ -132,6 +133,14 @@ class MCPSignIn(BaseModel):
 
 class MCPImport(BaseModel):
     ids: list[str]
+
+
+class ProposalEdits(BaseModel):
+    note: str = ""
+    scope: str = ""
+    name: str = ""
+    description: str = ""
+    body: str = ""
 
 
 class SkillBody(BaseModel):
@@ -965,6 +974,41 @@ def create_app(
     async def put_memory(body: MemoryBody, project_id: str | None = None) -> dict[str, bool]:
         rt.memory.write(body.text, project_id)
         return {"ok": True}
+
+    # ------------------------------------------------------------- learning
+    @app.get("/api/learning")
+    async def learning_pending(chat_id: str | None = None) -> dict[str, Any]:
+        return {"proposals": [asdict(p) for p in rt.learning.pending(chat_id)]}
+
+    @app.post("/api/chats/{cid}/learn")
+    async def learn(cid: str) -> dict[str, Any]:
+        chat = get_chat(cid)
+        try:
+            found = await rt.learn_now(chat)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        except PoolError as e:
+            raise HTTPException(503, str(e)) from e
+        return {"proposals": [asdict(p) for p in found]}
+
+    @app.post("/api/learning/{pid}/save")
+    async def learning_save(pid: str, body: ProposalEdits | None = None) -> dict[str, Any]:
+        if body is not None and body.scope and body.scope not in ("project", "global"):
+            raise HTTPException(400, "scope must be project or global")
+        try:
+            p = rt.save_proposal(pid, body.model_dump() if body else None)
+        except KeyError as e:
+            raise HTTPException(404, "No pending suggestion with that id.") from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"proposal": asdict(p)}
+
+    @app.post("/api/learning/{pid}/dismiss")
+    async def learning_dismiss(pid: str) -> dict[str, Any]:
+        p = rt.learning.get(pid)
+        if p is None or p.status != "pending":
+            raise HTTPException(404, "No pending suggestion with that id.")
+        return {"proposal": asdict(rt.learning.set_status(pid, "dismissed"))}
 
     # ---------------------------------------------------------------- chats
     @app.get("/api/chats")

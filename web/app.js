@@ -63,7 +63,7 @@ const api = async (path, opts = {}) => {
 const S = {
   chats: [], projects: [], chat: null, messages: [], running: false,
   attachments: [], artifacts: [], artIndex: -1, artView: "code", search: "",
-  model: { status: "off" },
+  model: { status: "off" }, learning: [],
 };
 
 /* ---------------------------------------------------------------- markdown */
@@ -374,6 +374,7 @@ async function send(text) {
       case "route": if (!$(".via", live)) live.prepend(el("div", { class: "via" }, ev.label)); break;
       case "status": setStatus(ev.text); if (document.contains(waiting)) waiting.say(ev.text.replace(/…$/, "")); break;
       case "compacted": live.append(compactionDivider(ev.summary, ev.saved_facts)); break;
+      case "learning": { const have = new Set((S.learning || []).map((x) => x.id)); S.learning = [...(S.learning || []), ...ev.proposals.filter((x) => !have.has(x.id))]; renderLearning(); break; }
       case "error": wait(false); live.append(el("div", { class: "msg error" }, ev.text)); break;
       case "stopped": wait(false); live.append(el("div", { class: "msg notice" }, "Stopped.")); break;
     }
@@ -531,8 +532,13 @@ function renderSidebar() {
     }
   }
 }
+/* Every switch of the open chat gets a number, so a slow load that finishes after you moved on
+   (for example the reload at the end of a reply, after you pressed ⌘N) can't switch you back. */
+let navSeq = 0;
 async function newChat(projectId) {
+  const seq = ++navSeq;
   const chat = await api("/api/chats", { method: "POST", body: { project_id: projectId || null } });
+  if (seq !== navSeq) return chat;
   S.chat = chat; S.messages = [];
   history.replaceState(null, "", `#${chat.id}`);
   showChatMeta(); renderAll(); loadChats();
@@ -540,7 +546,9 @@ async function newChat(projectId) {
   return chat;
 }
 async function loadChat(id, rerender = true) {
+  const seq = ++navSeq;
   const data = await api(`/api/chats/${id}`);
+  if (seq !== navSeq) return;
   S.chat = data; S.messages = data.messages;
   history.replaceState(null, "", `#${id}`);
   showChatMeta();
@@ -548,6 +556,7 @@ async function loadChat(id, rerender = true) {
   if (data.usage) setRing(data.usage.used, data.usage.window, data.usage.parts);
   showRules();
   renderSidebar();
+  loadLearning();
 }
 function shortModel(id) { return (id || "").split("/").pop().replace(/-(4|5|6|8)bit$/i, "").replace(/-MXFP4-Q8$/, ""); }
 function showChatMeta() {
@@ -564,6 +573,73 @@ function showChatMeta() {
   if (typeof showEffort === "function") showEffort();
   if (typeof showSelfBar === "function") showSelfBar();
   if (!c) setRing(0, 1);
+  renderLearning();
+}
+
+/* ------------------------------------------------------------- learning loop */
+/* After real work (or when you press the bulb), Isle suggests memory and skills. Nothing is
+   kept until you press Save; you can edit each suggestion first. */
+async function loadLearning() {
+  const cid = S.chat && S.chat.id;
+  if (!cid) { S.learning = []; renderLearning(); return; }
+  try {
+    const r = await api(`/api/learning?chat_id=${encodeURIComponent(cid)}`);
+    if (S.chat && S.chat.id === cid) { S.learning = r.proposals; renderLearning(); }
+  } catch { /* suggestions are optional */ }
+}
+function renderLearning() {
+  const p = $("#learn-panel");
+  const items = (S.learning || []).filter((x) => S.chat && x.chat_id === S.chat.id);
+  // Keep the cards already on screen (and anything you typed in them); add new ones, drop gone ones.
+  const shown = new Map([...p.querySelectorAll(".learn-item")].map((n) => [n.dataset.id, n]));
+  p.replaceChildren();
+  p.classList.toggle("hidden", !items.length);
+  if (!items.length) return;
+  p.append(el("div", { class: "learn-head" },
+    el("b", {}, items.length === 1 ? "Isle suggests remembering this" : `Isle suggests remembering ${items.length} things`),
+    el("span", { class: "small muted" }, " · nothing is saved until you press Save")));
+  for (const x of items) p.append(shown.get(x.id) || learningItem(x));
+}
+function learningItem(x) {
+  const skill = x.kind === "skill";
+  const text = el("textarea", { class: "short", "aria-label": skill ? `Skill ${x.name}` : "Memory note", rows: skill ? 6 : 2 });
+  text.value = skill ? x.body : x.note;
+  const desc = skill ? el("input", { type: "text", value: x.description, "aria-label": "When to use this skill" }) : null;
+  const scope = !skill && x.project_id ? el("select", { "aria-label": "Where to remember it" },
+    el("option", { value: "project" }, "This project"), el("option", { value: "global" }, "All chats")) : null;
+  if (scope) scope.value = x.scope;
+  const msg = el("div", { class: "small err" });
+  const done = (label) => {
+    S.learning = S.learning.filter((y) => y.id !== x.id);
+    renderLearning(); setStatus(label); setTimeout(() => setStatus(""), 2500);
+  };
+  const item = el("div", { class: "learn-item", "data-kind": x.kind, "data-id": x.id },
+    el("div", { class: "small muted" }, skill ? `New skill: ${x.name}` : "Memory"),
+    desc, text, msg,
+    el("div", { class: "pbtns" },
+      scope,
+      el("button", { class: "primary", onclick: async () => {
+        const body = skill ? { body: text.value, description: desc.value } : { note: text.value, scope: scope ? scope.value : "" };
+        try { await api(`/api/learning/${x.id}/save`, { method: "POST", body }); done(skill ? `Saved the ${x.name} skill.` : "Saved to memory."); }
+        catch (e) { msg.textContent = e.message; }
+      } }, "Save"),
+      el("button", { onclick: async () => {
+        try { await api(`/api/learning/${x.id}/dismiss`, { method: "POST" }); done("Dismissed."); }
+        catch (e) { msg.textContent = e.message; }
+      } }, "Dismiss")));
+  return item;
+}
+async function learnNow() {
+  if (!S.chat || S.running) return;
+  const b = $("#learn"); b.disabled = true;
+  setStatus("Looking for things worth remembering…");
+  try {
+    const r = await api(`/api/chats/${S.chat.id}/learn`, { method: "POST" });
+    S.learning = r.proposals; renderLearning();
+    setStatus(r.proposals.length ? "" : "Nothing new to remember from this chat.");
+    if (!r.proposals.length) setTimeout(() => setStatus(""), 3000);
+  } catch (e) { setStatus(e.message); setTimeout(() => setStatus(""), 4000); }
+  finally { b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- improve Isle */
@@ -1804,6 +1880,7 @@ function bind() {
   };
   $("#modal-close").onclick = () => $("#modal").close();
   $("#file-input").onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ""; };
+  $("#learn").onclick = learnNow;
   document.querySelectorAll(".chip").forEach((c) => (c.onclick = () => send(c.textContent)));
   const main = $("#main");
   main.addEventListener("dragover", (e) => e.preventDefault());

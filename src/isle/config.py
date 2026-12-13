@@ -73,6 +73,16 @@ class AgentConfig(BaseModel):
     shell_timeout_s: int = 120
     sandbox: bool = True  # macOS sandbox-exec: commands may only write inside the working folder
     subagent_max_steps: int = 15
+    # Read-only tool calls from one reply (read_file, search_files, read-only MCP tools) run side
+    # by side, up to this many at once. 1 runs every call one after another.
+    parallel_read_tools: int = Field(default=4, ge=1, le=16)
+
+
+class LearningConfig(BaseModel):
+    """The learning loop: after real work, propose memory and skills for you to approve."""
+
+    auto: bool = True  # review a chat on its own after a task with enough tool calls
+    min_tool_calls: int = Field(default=4, ge=1)
 
 
 class UpdatesConfig(BaseModel):
@@ -203,6 +213,7 @@ class Settings(BaseModel):
         serialization_alias="mcpServers",
     )
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
     backup_keep: int = 20
     open_window: bool = True
 

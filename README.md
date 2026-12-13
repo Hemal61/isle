@@ -46,6 +46,7 @@ Isle is an AI agent app that runs entirely on your Mac. It uses local open model
 - **Respects other apps.** If another app (like Pattern Tutor) already has a model loaded, Isle asks before sharing it or using the memory, and never closes another app.
 - **Adds more tools.** A catalog of 22 verified MCP connectors (GitHub, Notion, Linear, Slack, Google Workspace, Xcode, …), plus import from Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and LM Studio. Secrets go in your Keychain.
 - **Follows your rules and skills.** Global and per-project rules, `CLAUDE.md` and `AGENTS.md`, and `SKILL.md`-format skills it loads when they fit.
+- **Learns, with your OK.** After real work it suggests facts to remember and reusable skills. You edit, save or dismiss each one; nothing is kept on its own.
 - **Keeps long tasks going.** When the context fills up, it summarizes older messages into a rolling summary (goal, decisions, plan, files) and carries on.
 - **Imports conversations.** Paste a handoff, import a claude.ai data export, or open a local Claude Code session (third-party services), and Isle carries on the work.
 - **Reads pictures and documents on your Mac.** PDFs, Word, RTF and HTML, and text in images via on-device OCR. Models that can see get the picture itself.
