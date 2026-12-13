@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from isle.providers.fake import call, say
 
@@ -194,6 +194,38 @@ def test_learning_suggestions_can_be_edited_saved_and_dismissed(isle: Page, isle
     panel.get_by_role("button", name="Dismiss").click()
     expect(panel).to_be_hidden()
     assert "Ships on Fridays" not in isle_server.rt.memory.read(None)
+
+
+def test_saved_suggestion_does_not_come_back_from_a_late_refresh(isle: Page, isle_server: IsleServer) -> None:
+    """A refresh of the suggestions that started before you pressed Save (the chat reloads when a
+    reply ends) must not bring the saved card back when its answer arrives late."""
+    set_mode(isle, "auto")
+    proposals = {"memory": [{"note": "Deploys go to kestrel.", "scope": "global"}], "skill": None}
+    work = [call("search_files", {"glob": f"*late{i}*"}) for i in range(4)]
+    isle_server.script([*work, say("Done looking."), say(json.dumps(proposals))])
+    isle.locator("#input").fill("look around again")
+    isle.locator("#input").press("Enter")
+    panel = isle.locator("#learn-panel")
+    expect(panel).to_contain_text("Isle suggests remembering this")
+    expect(isle.locator("#send")).to_be_visible()  # the reply has finished
+    isle.wait_for_load_state("networkidle")
+    held: list[Route] = []
+    isle.route("**/api/learning?chat_id=*", lambda route: held.append(route))
+    isle.evaluate("void loadLearning()")  # a refresh that is still on its way…
+    for _ in range(100):
+        if held:
+            break
+        isle.wait_for_timeout(20)
+    assert held, "the refresh never started"
+    stale = held[0].fetch()  # the server answers now, still listing the suggestion as pending…
+    panel.get_by_role("button", name="Save").click()  # …you save it…
+    expect(panel).to_be_hidden()
+    with isle.expect_response(lambda r: "/api/learning?chat_id=" in r.url):
+        held[0].fulfill(response=stale)  # …and only then does that old answer reach the page
+    isle.unroute("**/api/learning?chat_id=*")
+    isle.wait_for_timeout(100)
+    expect(panel).to_be_hidden()
+    assert "Deploys go to kestrel." in isle_server.rt.memory.read(None)
 
 
 def test_learn_button_says_when_there_is_nothing_new(isle: Page, isle_server: IsleServer) -> None:
