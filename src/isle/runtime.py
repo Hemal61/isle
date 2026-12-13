@@ -19,6 +19,8 @@ from .agent import Agent, AgentServices, Conversation
 from .attachments import vision_available
 from .config import MCPServerConfig, ModelConfig, Paths, Settings, save_settings
 from .hardware import MemorySnapshot, read_memory
+from .learning import LearningStore, Proposal, review_chat, tool_calls_in
+from .learning import apply as apply_proposal
 from .mcp_auth import OAuthManager, PendingSignIn, TokenStore
 from .mcp_client import MCPManager, default_client
 from .mcp_import import Found, for_adding, unmask
@@ -116,6 +118,7 @@ class Runtime:
         self.memory = Memory(paths)
         self.skills = SkillLibrary(paths.skills, BUNDLED_SKILLS, disabled=set(settings.disabled_skills))
         self.rules = Rules(paths.rules)
+        self.learning = LearningStore.open(paths.home)
         self.selfupdate = SelfUpdater(APP_DIR, paths.home)
         self.notice = ""  # shown once in the app (e.g. "the last update was rolled back")
         self.secrets = secrets if secrets is not None else default_store()
@@ -877,7 +880,14 @@ class Runtime:
                 run.agent.route_label = self.label_for(route)
                 await run.queue.put({"type": "route", "model": route.model, "label": run.agent.route_label})
                 self._record_stats(chat.id, {"type": "route", "model": route.model, "note": route.reason})
+                before = len(conv.messages)
                 await run.agent.run(conv, text, parts, meta)
+                if (
+                    self.settings.learning.auto
+                    and not run.agent.cancel.is_set()
+                    and tool_calls_in(conv.messages[before:]) >= self.settings.learning.min_tool_calls
+                ):
+                    await self._learn(run.agent.provider, chat, conv.messages, run.queue)
             except Exception as e:  # never leave the UI hanging
                 await run.queue.put({"type": "error", "text": f"{type(e).__name__}: {e}"})
             finally:
@@ -893,6 +903,64 @@ class Runtime:
         self.runs[chat.id] = run
         run.task = asyncio.create_task(go())
         return run
+
+    # ----------------------------------------------------------------- learning
+    async def _learn(
+        self,
+        provider: Provider,
+        chat: Chat,
+        messages: list[dict[str, Any]],
+        queue: asyncio.Queue[dict[str, Any] | None] | None = None,
+    ) -> list[Proposal]:
+        """Ask the model what from this chat is worth keeping; queue proposals for approval.
+        Never fails the chat: a bad or missing answer just means nothing to propose."""
+        if queue is not None:
+            await queue.put({"type": "status", "text": "Noting what's worth remembering…"})
+        try:
+            found = await review_chat(
+                provider,
+                messages,
+                chat.id,
+                chat.project_id,
+                self.memory.combined(chat.project_id),
+                {s.name for s in self.skills.all()},
+            )
+        except Exception:
+            found = []
+        added = self.learning.add(found)
+        if queue is not None and added:
+            await queue.put({"type": "learning", "proposals": [asdict(p) for p in added]})
+        return added
+
+    async def learn_now(self, chat: Chat) -> list[Proposal]:
+        """The "What did Isle learn?" button: review a chat now (holds its model meanwhile)."""
+        if chat.id in self.runs:
+            raise RuntimeError("This chat is still working. Try again when it has finished.")
+        route = self.plan_route(chat, "summarize what to remember from this chat")
+        ctx = self.context_for(chat)
+
+        async def say(_: str) -> None:
+            return None
+
+        slot = await self.pool.acquire(
+            route.model, ctx, lambda port: self.cfg_for_model(route.model, ctx, port), say
+        )
+        try:
+            provider = self._fixed_provider or self.provider_factory(slot.cfg)
+            await self._learn(provider, chat, self.store.messages(chat.id))
+        finally:
+            self.pool.release(route.model)
+        return self.learning.pending(chat.id)
+
+    def save_proposal(self, pid: str, edits: dict[str, Any] | None = None) -> Proposal:
+        p = self.learning.get(pid)
+        if p is None or p.status != "pending":
+            raise KeyError(pid)
+        for k in ("note", "scope", "name", "description", "body"):
+            if edits and isinstance(edits.get(k), str) and edits[k].strip():
+                setattr(p, k, edits[k].strip())
+        apply_proposal(p, self.memory, self.paths.skills)
+        return self.learning.set_status(pid, "saved")
 
     def context_usage(self, chat: Chat) -> dict[str, Any]:
         agent = self.new_agent(chat=chat)

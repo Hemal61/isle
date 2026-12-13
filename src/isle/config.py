@@ -75,6 +75,13 @@ class AgentConfig(BaseModel):
     subagent_max_steps: int = 15
 
 
+class LearningConfig(BaseModel):
+    """The learning loop: after real work, propose memory and skills for you to approve."""
+
+    auto: bool = True  # review a chat on its own after a task with enough tool calls
+    min_tool_calls: int = Field(default=4, ge=1)
+
+
 class UpdatesConfig(BaseModel):
     sources: list[str] = Field(
         default_factory=lambda: [
@@ -203,6 +210,7 @@ class Settings(BaseModel):
         serialization_alias="mcpServers",
     )
     updates: UpdatesConfig = Field(default_factory=UpdatesConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
     backup_keep: int = 20
     open_window: bool = True
 
