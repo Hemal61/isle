@@ -4,11 +4,12 @@ import XCTest
 
 final class BrandTests: XCTestCase {
     func testAccentMatchesTheAtollIconAndTheWebTokens() {
-        // Same values as --accent-c in web/native.css.
-        XCTAssertEqual(Brand.accentHex(for: NSAppearance(named: .aqua)!), "#4F46E5")
-        XCTAssertEqual(Brand.accentHex(for: NSAppearance(named: .darkAqua)!), "#38BDF8")
-        XCTAssertEqual(Brand.accentHex(for: NSAppearance(named: .accessibilityHighContrastAqua)!), "#3730A3")
-        XCTAssertEqual(Brand.accentHex(for: NSAppearance(named: .accessibilityHighContrastDarkAqua)!), "#7DD3FC")
+        // Same values as --accent-c in web/native.css (prefers-contrast: more for the stronger pair).
+        let light = NSAppearance(named: .aqua)!, dark = NSAppearance(named: .darkAqua)!
+        XCTAssertEqual(Brand.accentHex(for: light, increaseContrast: false), "#4F46E5")
+        XCTAssertEqual(Brand.accentHex(for: dark, increaseContrast: false), "#38BDF8")
+        XCTAssertEqual(Brand.accentHex(for: light, increaseContrast: true), "#3730A3")
+        XCTAssertEqual(Brand.accentHex(for: dark, increaseContrast: true), "#7DD3FC")
     }
 
     func testDynamicAccentResolvesPerAppearance() {
@@ -42,7 +43,11 @@ final class BrandTests: XCTestCase {
             return (max(x, y) + 0.05) / (min(x, y) + 0.05)
         }
         let light = Brand.color(hex: "#ECECEC"), dark = Brand.color(hex: "#1E1E1E")
-        XCTAssertGreaterThanOrEqual(ratio(Brand.color(hex: Brand.accentHex(for: NSAppearance(named: .aqua)!)), light), 3)
-        XCTAssertGreaterThanOrEqual(ratio(Brand.color(hex: Brand.accentHex(for: NSAppearance(named: .darkAqua)!)), dark), 3)
+        for increaseContrast in [false, true] {
+            let onLight = Brand.accentHex(for: NSAppearance(named: .aqua)!, increaseContrast: increaseContrast)
+            let onDark = Brand.accentHex(for: NSAppearance(named: .darkAqua)!, increaseContrast: increaseContrast)
+            XCTAssertGreaterThanOrEqual(ratio(Brand.color(hex: onLight), light), 3)
+            XCTAssertGreaterThanOrEqual(ratio(Brand.color(hex: onDark), dark), 3)
+        }
     }
 }

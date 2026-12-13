@@ -9,14 +9,25 @@ enum Brand {
     static let gradientBottom = NSColor(srgbRed: 0x4F / 255, green: 0x46 / 255, blue: 0xE5 / 255, alpha: 1)
 
     /// The accent for this appearance, as a hex string (also what `accent` resolves to).
-    static func accentHex(for appearance: NSAppearance) -> String {
-        switch appearance.bestMatch(from: [
-            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-        ]) {
-        case .darkAqua: "#38BDF8"
-        case .accessibilityHighContrastDarkAqua: "#7DD3FC"
-        case .accessibilityHighContrastAqua: "#3730A3"
-        default: "#4F46E5"
+    ///
+    /// Increase Contrast is read from the system setting, not the appearance name: on current
+    /// macOS, `NSAppearance(named: .accessibilityHighContrastAqua)` and the appearance AppKit
+    /// draws with under Increase Contrast both report plain `.aqua` / `.darkAqua`.
+    static func accentHex(
+        for appearance: NSAppearance,
+        increaseContrast: Bool = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    ) -> String {
+        let highContrastNames: [NSAppearance.Name] = [
+            .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+            .accessibilityHighContrastVibrantLight, .accessibilityHighContrastVibrantDark,
+        ]
+        let highContrast = increaseContrast || highContrastNames.contains(appearance.name)
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        switch (dark, highContrast) {
+        case (true, false): return "#38BDF8"
+        case (true, true): return "#7DD3FC"
+        case (false, true): return "#3730A3"
+        case (false, false): return "#4F46E5"
         }
     }
 
