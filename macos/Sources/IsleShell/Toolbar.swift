@@ -209,7 +209,7 @@ final class IsleToolbar: NSObject, NSToolbarDelegate, NSTextFieldDelegate {
         let color: NSColor = switch level {
         case "hot": .systemRed
         case "warm": .systemOrange
-        default: .controlAccentColor
+        default: Brand.accent
         }
         let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
             let c = NSPoint(x: r.midX, y: r.midY), radius: CGFloat = 6.25

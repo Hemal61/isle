@@ -7,9 +7,9 @@
   --border: #2c333e;
   --text: #f4f6f8;
   --muted: #a3acb9;
-  --accent: #5eead4;
-  --accent-ink: #04201c;
-  --user: #1c2a33;
+  --accent: #38bdf8;
+  --accent-ink: #04121f;
+  --user: #1f2738;
   --good: #4ade80;
   --warn: #fbbf24;
   --bad: #f87171;
@@ -27,9 +27,9 @@
   --border: #cfd5de;
   --text: #0b0d10;
   --muted: #4b5563;
-  --accent: #0f766e;
+  --accent: #4f46e5;
   --accent-ink: #ffffff;
-  --user: #e6f4f1;
+  --user: #eef2ff;
   --good: #15803d;
   --warn: #b45309;
   --bad: #b91c1c;
@@ -75,16 +75,19 @@ select, input[type=text], .search, textarea.plain { background: var(--panel-2); 
   padding: 12px; gap: 10px; min-width: 0; overflow: hidden; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px; }
 .brand-name { font-weight: 700; font-size: 18px; letter-spacing: .2px; flex: 1; }
-.logo { width: 30px; height: 30px; }
-.logo.big { width: 72px; height: 72px; }
-.logo-bg { fill: var(--panel-2); stroke: var(--border); stroke-width: 16; }
-.logo-stem { fill: var(--text); }
-.logo-dot { fill: #6b7280; transition: fill .4s; }
-.logo-glow { fill: transparent; transition: fill .4s; }
-body.model-ready .logo-dot { fill: var(--accent); }
-body.model-ready .logo-glow { fill: var(--accent); fill-opacity: .18; }
-body.model-loading .logo-dot { fill: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
-body.model-error .logo-dot { fill: var(--bad); }
+.logo { width: 30px; height: 30px; flex: none; overflow: visible; }
+.logo.big { width: 72px; height: 72px; filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--brand-bottom, #4f46e5) 35%, transparent)); }
+/* The Atoll mark (same art as the app icon): a white ring, the island, around a white core, the
+   local model, on the sky-to-indigo tile. The core shows the model's state: lit when ready,
+   pulsing while it loads, dimmed (and the tile muted) when the model is off or has failed. */
+.logo-top { stop-color: var(--brand-top, #38bdf8); }
+.logo-bottom { stop-color: var(--brand-bottom, #4f46e5); }
+.logo-ring { fill: none; stroke: #fff; stroke-linecap: round; }
+.logo-core { fill: #fff; transition: opacity .4s; }
+.logo-tile { transition: filter .4s; }
+body.model-loading .logo-core { animation: pulse 1.2s ease-in-out infinite; }
+body.model-off .logo-core, body.model-error .logo-core { opacity: .45; }
+body.model-off .logo-tile, body.model-error .logo-tile { filter: saturate(.35); }
 @keyframes pulse { 50% { opacity: .35; } }
 
 .side-section { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
@@ -390,18 +393,10 @@ table.stats th button { background: none; border: 0; padding: 0; font: inherit; 
 /* ---------------------------------------------------------------- thinking animations (original) */
 .thinker { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; color: var(--muted); font-size: 14px; }
 .thinker .mark { width: 26px; height: 26px; flex: none; overflow: visible; }
-.thinker .m-bg { fill: var(--raised); stroke: var(--border); stroke-width: 1.5; }
-.thinker .m-stem { fill: var(--text); transform-origin: 32px 53px; animation: stem-breathe 2.4s ease-in-out infinite; }
-.thinker .m-dot { fill: var(--accent); transform-origin: 32px 20px; animation: dot-orbit 2.4s cubic-bezier(.45,.05,.55,.95) infinite; }
-.thinker .m-halo { fill: var(--accent); opacity: .18; transform-origin: 32px 20px; animation: halo 2.4s ease-in-out infinite; }
-@keyframes dot-orbit {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  25% { transform: translate(3px, -2px) scale(1.08); }
-  50% { transform: translate(0, -4px) scale(1.15); }
-  75% { transform: translate(-3px, -2px) scale(1.08); }
-}
-@keyframes halo { 0%, 100% { transform: scale(.7); opacity: .10; } 50% { transform: scale(1.35); opacity: .28; } }
-@keyframes stem-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.9); } }
+.thinker .mark .logo-ring { transform-origin: 512px 512px; animation: atoll-turn 2.4s cubic-bezier(.45,.05,.55,.95) infinite; }
+.thinker .mark .logo-core { transform-origin: 512px 512px; animation: core-breathe 2.4s ease-in-out infinite; }
+@keyframes atoll-turn { to { transform: rotate(360deg); } }
+@keyframes core-breathe { 0%, 100% { transform: scale(.8); } 50% { transform: scale(1.12); } }
 .shimmer {
   background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--text) 50%, var(--muted) 65%, var(--muted) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -422,19 +417,12 @@ details.thinking > summary.shimmer { display: inline-block; }
 /* subagent at work: a pulsing ring by its name */
 .tool.subagent.running .tname::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px;
   border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: sub-pulse 1.4s ease-out infinite; }
-@keyframes sub-pulse { 0% { box-shadow: 0 0 0 0 rgba(94, 234, 212, .6); } 100% { box-shadow: 0 0 0 9px rgba(94, 234, 212, 0); } }
+@keyframes sub-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .thinker .m-dot, .thinker .m-halo, .thinker .m-stem, .shimmer, .shimmer.swap, .stream > *,
+  .thinker .mark .logo-ring, .thinker .mark .logo-core, body.model-loading .logo-core, .shimmer, .shimmer.swap, .stream > *,
   .tool.running .tstate.run::before, .tool.subagent.running .tname::after { animation: none; }
   .shimmer { color: var(--muted); background: none; }
 }
-
-/* Lit i mark */
-.logo-smile { fill: none; stroke: var(--accent); stroke-width: 34; stroke-linecap: round; }
-.thinker .m-smile { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; opacity: .9;
-  transform-origin: 32px 52px; animation: smile 2.4s ease-in-out infinite; }
-@keyframes smile { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(1.12); } }
-@media (prefers-reduced-motion: reduce) { .thinker .m-smile { animation: none; } }
 
 /* connectors */
 .conn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
