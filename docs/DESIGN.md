@@ -9,7 +9,7 @@ Isle aims to feel like a native Mac app built by an Apple-platform developer. It
 - **Content first.** The conversation is the main surface; chrome is quiet, translucent and secondary.
 - **Familiar Mac patterns.** A unified toolbar with the traffic lights inset, a source-list sidebar, sheets, popovers, a menu bar with standard shortcuts, and a Settings window with toolbar tabs.
 - **Follow the system.** Light and dark mode, the accent colour, Increase Contrast, Reduce Motion, Reduce Transparency, and full keyboard navigation.
-- **One brand accent.** The teal of the Lit i mark is used sparingly: the send button, selection, the "thinking" mark. Everything else uses system colours.
+- **One brand accent.** Taken from the Atoll app icon (a white ring and core on a `#38BDF8` → `#4F46E5` gradient): indigo on light, sky on dark. It is used sparingly: the send button, links, selection, the context ring, the "thinking" mark. Everything else uses system colours. The in-app logo (sidebar, new-chat page, thinking mark) is the icon itself, drawn inline; its core is lit when the model is ready, pulses while it loads and dims when it's off.
 
 ## Typography
 
@@ -41,7 +41,9 @@ CSS variables map to macOS semantic colours, with separate light and dark values
 | `--content-bg` | text area background | `#ffffff` | `#1e1e1e` |
 | `--control-bg` | buttons, fields | `#ffffff` | `#ffffff1a` |
 | `--sidebar-bg` | source list (translucent) | `#e8e8e8cc` | `#2a2a2acc` |
-| `--accent` | brand accent (Lit i teal) | `#0f9488` | `#5eead4` |
+| `--accent` | brand accent (Atoll indigo / sky; text contrast ≥ 4.5:1) | `#4f46e5` | `#38bdf8` |
+| `--accent` with Increase Contrast | stronger accent | `#3730a3` | `#7dd3fc` |
+| `--brand-top` / `--brand-bottom` | the icon's gradient (logo only) | `#38bdf8` / `#4f46e5` | same |
 | `--system-red/orange/green` | status | Apple system values | Apple system values |
 
 ## Layout and controls
@@ -65,7 +67,7 @@ Original line icons drawn as SVG on a 16 × 16 grid with a 1.5 px stroke, in the
 
 ## Motion
 
-Short (150–250 ms), ease-out transitions; the Lit i "thinking" animation; no motion with Reduce Motion; no translucency with Reduce Transparency.
+Short (150–250 ms), ease-out transitions; the Atoll "thinking" animation (the ring turns, the core breathes); no motion with Reduce Motion; no translucency with Reduce Transparency.
 
 ## Before
 
@@ -88,7 +90,7 @@ What changed:
 | Menus | pywebview defaults | Real menu bar: App, File, Edit, View, Chat, Window, Help, standard shortcuts, SF Symbols in menus |
 | Controls | Selects and plain buttons | Popup buttons, a segmented effort control (radiogroup), circular send/stop, popovers for model and context |
 | Settings | One long modal | Settings window with toolbar tabs: General, Models, Connectors, Privacy & Security, Advanced (⌘,) |
-| Colour | Custom dark palette | macOS system colours in light and dark, teal Lit i accent, Increase Contrast and Reduce Transparency variants |
+| Colour | Custom dark palette | macOS system colours in light and dark, Atoll indigo/sky accent, Increase Contrast and Reduce Transparency variants |
 | Icons | Emoji and text | Original SF-Symbols-style SVG sprite (true SF Symbols only via NSImage in native menus) |
 | Accessibility | Partial | Every icon-only control has a VoiceOver name (checked by `tests/test_ui_smoke.py`), full keyboard use, Reduce Motion |
 

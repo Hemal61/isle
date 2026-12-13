@@ -14,6 +14,10 @@
 <!-- Original line icons on a 16×16 grid, 1.5 px strokes (drawn for Isle; not SF Symbols). -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <!-- the Atoll app icon's gradient, shared by every in-app logo (assets/logo/source/make_icons.py) -->
+    <linearGradient id="isle-grad" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" class="logo-top"/><stop offset="1" class="logo-bottom"/>
+    </linearGradient>
     <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6 3v10M3.5 5.5h1M3.5 7.5h1"/></symbol>
     <symbol id="i-compose" viewBox="0 0 16 16"><path d="M8.5 2.75H4.25a1.5 1.5 0 0 0-1.5 1.5v7.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V7.5"/><path d="M12.4 1.9l1.7 1.7L8 9.7l-2.2.5.5-2.2z"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M5.75 11.25h4.5M6.25 13.25h3.5"/><path d="M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.45.33.75.85.75 1.4v.4h3.5v-.4c0-.55.3-1.07.75-1.4A4.25 4.25 0 0 0 8 1.75z"/></symbol>
@@ -47,12 +51,10 @@
   <aside id="sidebar" aria-label="Sidebar">
     <div class="side-top pywebview-drag-region">
       <div class="brand">
-        <svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true">
-          <rect x="64" y="64" width="896" height="896" rx="216" class="logo-bg"/>
-          <circle cx="512" cy="330" r="190" class="logo-glow"/>
-          <circle cx="512" cy="330" r="86" class="logo-dot"/>
-          <rect x="452" y="470" width="120" height="300" rx="60" class="logo-stem"/>
-          <path d="M372 812 Q512 884 652 812" class="logo-smile"/>
+        <svg class="logo" viewBox="100 100 824 824" aria-hidden="true" data-mark="atoll">
+          <rect class="logo-tile" x="100" y="100" width="824" height="824" rx="185" fill="url(#isle-grad)"/>
+          <path class="logo-ring" d="M676.7 373.8 A215 215 0 1 1 438.5 310.0" stroke-width="140"/>
+          <circle class="logo-core" cx="512" cy="512" r="84"/>
         </svg>
         <span class="brand-name">Isle</span>
       </div>
@@ -127,12 +129,10 @@
 
     <section id="chat-scroll" aria-live="polite">
       <div id="empty" class="empty">
-        <svg class="logo big" viewBox="0 0 1024 1024" aria-hidden="true">
-          <rect x="64" y="64" width="896" height="896" rx="216" class="logo-bg"/>
-          <circle cx="512" cy="330" r="190" class="logo-glow"/>
-          <circle cx="512" cy="330" r="86" class="logo-dot"/>
-          <rect x="452" y="470" width="120" height="300" rx="60" class="logo-stem"/>
-          <path d="M372 812 Q512 884 652 812" class="logo-smile"/>
+        <svg class="logo big" viewBox="100 100 824 824" role="img" aria-label="Isle" data-mark="atoll">
+          <rect class="logo-tile" x="100" y="100" width="824" height="824" rx="185" fill="url(#isle-grad)"/>
+          <path class="logo-ring" d="M680.5 370.6 A220 220 0 1 1 436.8 305.3" stroke-width="110"/>
+          <circle class="logo-core" cx="512" cy="512" r="70"/>
         </svg>
         <h1>How can I help?</h1>
         <p class="muted">Everything runs on this Mac. Nothing leaves it.</p>
