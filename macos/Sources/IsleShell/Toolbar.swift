@@ -59,6 +59,7 @@ final class IsleToolbar: NSObject, NSToolbarDelegate, NSTextFieldDelegate {
         modelButton.target = self
         modelButton.action = #selector(openModels)
         modelButton.setAccessibilityLabel("Model for this chat")
+        modelButton.setAccessibilityIdentifier("model-for-chat")
 
         modePopup.bezelStyle = .toolbar
         for (value, title) in ShellState.modes {
@@ -69,12 +70,16 @@ final class IsleToolbar: NSObject, NSToolbarDelegate, NSTextFieldDelegate {
         modePopup.action = #selector(modeChanged)
         modePopup.toolTip = "Permission mode"
         modePopup.setAccessibilityLabel("Permission mode")
+        // macOS 27 announces a toolbar item's view by the item's label ("Permissions"), not by
+        // this label, so UI tests find it by a stable identifier instead.
+        modePopup.setAccessibilityIdentifier("permission-mode")
 
         ringButton.bezelStyle = .toolbar
         ringButton.imagePosition = .imageLeading
         ringButton.target = self
         ringButton.action = #selector(compact)
         ringButton.setAccessibilityLabel("Context usage")
+        ringButton.setAccessibilityIdentifier("context-usage")
 
         folderItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Working folder")
         folderItem.label = "Folder"
