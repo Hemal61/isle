@@ -36,6 +36,7 @@ UNSET = Effort("default", thinking=None, thinking_budget=0, max_steps=0, verify=
 
 
 def get_effort(name: str | None) -> Effort:
+    """The Effort for a name; no name gives the unset default, an unknown name gives "medium"."""
     if not name:
         return UNSET
     return EFFORTS.get(name.lower(), EFFORTS["medium"])
