@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from playwright.sync_api import Page, expect
 
 from isle.providers.fake import call, say
@@ -161,3 +163,44 @@ def test_narrow_window_still_usable(isle: Page, isle_server: IsleServer) -> None
     isle.locator("#input").fill("hi")
     isle.locator("#send").click()
     expect(isle.locator(".msg.assistant").last).to_contain_text("small but fine")
+
+
+def test_learning_suggestions_can_be_edited_saved_and_dismissed(isle: Page, isle_server: IsleServer) -> None:
+    set_mode(isle, "auto")
+    proposals = {
+        "memory": [
+            {"note": "Prefers short answers.", "scope": "global"},
+            {"note": "Ships on Fridays.", "scope": "global"},
+        ],
+        "skill": None,
+    }
+    work = [call("search_files", {"glob": f"*{i}*"}) for i in range(4)]
+    isle_server.script([*work, say("Looked everywhere."), say(json.dumps(proposals))])
+    isle.locator("#input").fill("look around")
+    isle.locator("#input").press("Enter")
+    panel = isle.locator("#learn-panel")
+    expect(panel).to_be_visible()
+    expect(panel).to_contain_text("Isle suggests remembering 2 things")
+    first = panel.locator(".learn-item").first
+    first.locator("textarea").fill("Prefers very short answers.")
+    # The panel refreshes itself (for example when the chat reloads after the reply): your edit stays.
+    isle.evaluate("loadLearning()")
+    expect(panel.locator(".learn-item")).to_have_count(2)
+    expect(first.locator("textarea")).to_have_value("Prefers very short answers.")
+    first.get_by_role("button", name="Save").click()
+    expect(panel.locator(".learn-item")).to_have_count(1)
+    expect(isle.locator("#status-line")).to_contain_text("Saved to memory.")
+    assert "Prefers very short answers." in isle_server.rt.memory.read(None)
+    panel.get_by_role("button", name="Dismiss").click()
+    expect(panel).to_be_hidden()
+    assert "Ships on Fridays" not in isle_server.rt.memory.read(None)
+
+
+def test_learn_button_says_when_there_is_nothing_new(isle: Page, isle_server: IsleServer) -> None:
+    isle_server.script([say("Hi!"), say('{"memory": [], "skill": null}')])
+    isle.locator("#input").fill("hello")
+    isle.locator("#input").press("Enter")
+    expect(isle.locator(".msg.assistant").last).to_contain_text("Hi!")
+    isle.get_by_role("button", name="What did Isle learn from this chat?").click()
+    expect(isle.locator("#status-line")).to_contain_text("Nothing new to remember")
+    expect(isle.locator("#learn-panel")).to_be_hidden()
