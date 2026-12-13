@@ -82,6 +82,7 @@ def split_point(messages: list[dict[str, Any]], start: int, keep_recent: int) ->
 
 
 def transcript(messages: list[dict[str, Any]], limit: int = 2000) -> str:
+    """A newline-joined transcript of the messages, with each body truncated to ``limit`` characters."""
     lines = []
     for m in messages:
         role = m.get("role")
