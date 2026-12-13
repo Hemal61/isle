@@ -17,7 +17,7 @@ It chats, writes and fixes code, works with your files and tools, and never send
   <a href="LICENSE"><img alt="License: all rights reserved" src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/after-chat.jpg" width="860" alt="Isle's native Mac window: translucent sidebar, inset traffic lights, the Lit i logo and the composer"></p>
+<p align="center"><img src="docs/screenshots/after-chat.jpg" width="860" alt="Isle's native Mac window: translucent sidebar, inset traffic lights, the Atoll logo and the composer"></p>
 
 <p align="center">
   <a href="#why">Why</a> ·

@@ -223,12 +223,11 @@ function renderTodos(todos) {
 const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const THINK_WORDS = ["Thinking", "Working it out", "Planning the next step", "Connecting the pieces", "Checking the details", "Weighing options"];
 function thinker() {
-  const svg = `<svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
-    <rect class="m-bg" x="4" y="4" width="56" height="56" rx="14"/>
-    <circle class="m-halo" cx="32" cy="20.5" r="11"/>
-    <circle class="m-dot" cx="32" cy="20.5" r="5.4"/>
-    <rect class="m-stem" x="28.2" y="29.5" width="7.6" height="18.5" rx="3.8"/>
-    <path class="m-smile" d="M23.5 51 Q32 55.5 40.5 51"/></svg>`;
+  // the Atoll mark: the ring turns and the core (the model) breathes while it works
+  const svg = `<svg class="mark" viewBox="100 100 824 824" aria-hidden="true">
+    <rect class="logo-tile" x="100" y="100" width="824" height="824" rx="185" fill="url(#isle-grad)"/>
+    <path class="logo-ring" d="M676.7 373.8 A215 215 0 1 1 438.5 310.0" stroke-width="140"/>
+    <circle class="logo-core" cx="512" cy="512" r="84"/></svg>`;
   const wrap = el("div", { class: "thinker", role: "status", "aria-live": "polite" });
   wrap.innerHTML = svg;
   const words = el("span", { class: "shimmer" }, THINK_WORDS[0] + "…");

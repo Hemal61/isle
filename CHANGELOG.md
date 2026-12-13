@@ -4,6 +4,9 @@ All notable changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+### Changed
+- **The app matches its new Atoll icon.** The logo inside Isle (sidebar, new-chat page, the "thinking" mark) is now the Atoll icon instead of the old Lit i, and the accent colour moves from teal to the icon's colours: indigo `#4F46E5` in light mode and sky `#38BDF8` in dark mode, with stronger variants for Increase Contrast. All accent text meets WCAG AA (4.5:1). The native toolbar's context ring uses the same accent. While Isle thinks, the atoll's ring turns and its core breathes (still with Reduce Motion respected); the logo's core dims when the model is off.
+
 ### Added
 - **Learning loop.** After a task that took real work (4 or more tool calls; `learning.min_tool_calls`), Isle makes one extra model call that reads the chat and suggests up to 3 lasting facts to remember and at most one reusable skill. Suggestions appear above the message box; edit them, then **Save** or **Dismiss**. Nothing is saved without you, and dismissed ideas aren't suggested again. The 💡 button next to the effort control asks on demand. The reviewer sees only what you and the assistant said and the names of tools used, never tool output (so a file can't plant a skill), and suggestions that look like secrets are dropped. Turn the automatic review off with `learning.auto: false`.
 - **Parallel read-only tools.** When one reply asks for several read-only calls in a row (`read_file`, `search_files`, `search_chats`, MCP tools marked read-only), they now run side by side, up to `agent.parallel_read_tools` at once (default 4; 1 turns it off). Results still go back to the model, and show in the chat, in the order it asked. Writes, commands, meta tools (plan, memory, skills, subagents) and tools set to "always ask" still run one at a time, and the stop button cancels the whole batch.

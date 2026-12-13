@@ -119,4 +119,13 @@ final class IsleShellUITests: XCTestCase {
         expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: search)
         waitForExpectations(timeout: 10)
     }
+
+    /// A new chat shows the app's Atoll mark (the same art as the Dock icon) above the greeting.
+    func testNewChatShowsTheAtollLogo() {
+        app.typeKey("n", modifierFlags: .command)
+        let logo = app.webViews.images["Isle"]
+        XCTAssertTrue(logo.waitForExistence(timeout: 10), "the new-chat page has no Isle logo")
+        XCTAssertGreaterThan(logo.frame.width, 40, "the logo is drawn too small")
+        XCTAssertTrue(text(containing: "How can I help?").exists)
+    }
 }
