@@ -43,7 +43,7 @@ final class IsleShellUITests: XCTestCase {
     func testWindowHasTheNativeToolbar() {
         let toolbar = app.toolbars.firstMatch
         XCTAssertTrue(toolbar.exists, "no native toolbar")
-        XCTAssertTrue(toolbar.popUpButtons["Permission mode"].exists)
+        XCTAssertTrue(toolbar.popUpButtons["permission-mode"].exists)
         XCTAssertTrue(toolbar.textFields["Chat title"].exists)
         // the page hides its own top bar inside the shell: no second "Chat title" field in the web view
         let pageTitle = app.webViews.textFields["Chat title"]
@@ -91,7 +91,7 @@ final class IsleShellUITests: XCTestCase {
     }
 
     func testPermissionModeFromTheToolbarReachesThePage() {
-        let popup = app.toolbars.popUpButtons["Permission mode"]
+        let popup = app.toolbars.popUpButtons["permission-mode"]
         XCTAssertTrue(popup.isEnabled)
         // A view inside an NSToolbarItem answers hit tests through its item, so XCUITest calls it
         // "not hittable" even when nothing covers it (testToolbarControlsDoNotOverlap checks that).

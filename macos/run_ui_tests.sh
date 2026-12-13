@@ -18,7 +18,9 @@ cd "$ROOT"
 ISLE_HOME="$HOME_DIR" uv run --offline python macos/UITests/fake_backend.py --port "$PORT" \
   >"$HOME_DIR/backend.log" 2>&1 &
 BACKEND=$!
-trap 'kill $BACKEND 2>/dev/null || true; wait $BACKEND 2>/dev/null || true' EXIT
+# The generated Xcode project is removed afterwards: left in macos/, it would make a later
+# `make shell-test` (plain xcodebuild in that folder) pick it instead of Package.swift.
+trap 'kill $BACKEND 2>/dev/null || true; wait $BACKEND 2>/dev/null || true; rm -rf "$HERE/IsleUITests.xcodeproj"' EXIT
 for _ in $(seq 1 100); do
   [ -s "$HOME_DIR/session-token" ] && curl -sf "http://127.0.0.1:$PORT/" >/dev/null && break
   if ! kill -0 $BACKEND 2>/dev/null; then cat "$HOME_DIR/backend.log"; exit 1; fi
