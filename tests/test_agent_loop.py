@@ -183,6 +183,16 @@ async def test_remember_and_memory_in_prompt(harness):
     assert "User prefers tabs" in h.provider.requests[1][0]["content"]
 
 
+async def test_remember_says_where_it_really_saved(harness):
+    """The local model often asks for scope "project" in a chat with no project. The note then
+    goes to global memory, and the result must say so instead of claiming "project memory"."""
+    h = harness([call("remember", {"note": "Codename is Heron", "scope": "project"}), say("noted")])
+    await h.run("remember my codename")
+    assert "Codename is Heron" in h.memory.read(None)
+    out = h.tool_results()[0]["output"]
+    assert "global memory" in out and "project memory" not in out
+
+
 async def test_skill_is_listed_and_loaded(harness, paths):
     (paths.skills / "haiku.md").write_text("---\nname: haiku\ndescription: Use for poems.\n---\nWrite 5-7-5.")
     h = harness([call("load_skill", {"name": "haiku"}), say("A poem")])

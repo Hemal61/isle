@@ -204,3 +204,45 @@ def test_learn_button_says_when_there_is_nothing_new(isle: Page, isle_server: Is
     isle.get_by_role("button", name="What did Isle learn from this chat?").click()
     expect(isle.locator("#status-line")).to_contain_text("Nothing new to remember")
     expect(isle.locator("#learn-panel")).to_be_hidden()
+
+
+def test_shared_model_popup_asks_and_share_continues(isle: Page, isle_server: IsleServer) -> None:
+    """Auto routing meets another app's model (e.g. Pattern Tutor's): the pop-up asks first, and
+    "Share it" lets the chat go on with that model."""
+    from isle.runtime import Situation
+
+    rt = isle_server.rt
+    asked: list[int] = []
+
+    def foreign_once(plan: object, ctx: int) -> Situation | None:
+        asked.append(1)
+        if len(asked) > 1:
+            return None
+        return Situation(
+            "foreign_model",
+            "Pattern Tutor",
+            "mlx-community/Qwen3.8-27B-4bit",
+            15.2,
+            "Pattern Tutor already has Qwen3.8-27B-4bit loaded.",
+            [
+                {"id": "share", "label": "Share it"},
+                {"id": "wait", "label": "Wait"},
+                {"id": "cancel", "label": "Cancel"},
+            ],
+        )
+
+    original = rt.assess_models
+    rt.assess_models = foreign_once  # type: ignore[method-assign]
+    try:
+        isle_server.script([say("Answered with the shared model.")])
+        isle.locator("#input").fill("hello")
+        isle.locator("#input").press("Enter")
+        dialog = isle.locator("#modal")
+        expect(dialog).to_contain_text("Pattern Tutor is using this model")
+        expect(dialog).to_contain_text("Isle never stops or closes another app")
+        dialog.get_by_role("button", name="Share it").click()
+        expect(isle.locator(".msg.assistant").last).to_contain_text("Answered with the shared model.")
+        expect(dialog).not_to_be_visible()
+    finally:
+        rt.assess_models = original  # type: ignore[method-assign]
+    assert rt.settings.sharing_choices.get("Pattern Tutor") is None  # not remembered unless ticked

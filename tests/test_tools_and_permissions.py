@@ -55,6 +55,21 @@ async def test_search_files(workdir):
     assert r.is_error
 
 
+async def test_search_files_paths_stay_relative_in_a_symlinked_folder(tmp_path):
+    """A working folder reached through a symlink (/tmp on macOS, a linked project folder) must
+    still give paths like "a.py", not "../../../private/tmp/…/a.py"."""
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "a.py").write_text("print('v2')\n")
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    c = ctx(link)
+    r = await T["search_files"].run({"pattern": "v2"}, c)
+    assert r.output.strip() == "a.py:1: print('v2')"
+    r = await T["search_files"].run({"glob": "*.py"}, c)
+    assert r.output.strip() == "a.py"
+
+
 async def test_shell_runs_in_workdir_with_exit_code(workdir):
     r = await T["run_shell"].run({"command": "pwd && exit 3"}, ctx(workdir))
     assert str(workdir.resolve()) in r.output and "[exit code 3]" in r.output and r.is_error

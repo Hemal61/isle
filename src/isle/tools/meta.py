@@ -32,8 +32,13 @@ async def remember(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     if memory is None:
         return ToolResult("Memory is not available.", is_error=True)
     scope = args.get("scope") or ("project" if ctx.project_id else "global")
-    memory.append(args["note"], ctx.project_id if scope == "project" else None)
-    return ToolResult(f"Saved to {scope} memory.")
+    if scope == "project" and ctx.project_id:
+        memory.append(args["note"], ctx.project_id)
+        return ToolResult("Saved to project memory.")
+    memory.append(args["note"], None)
+    if scope == "project":  # no project for this chat: say where it really went
+        return ToolResult("Saved to global memory (this chat is not in a project).")
+    return ToolResult("Saved to global memory.")
 
 
 async def load_skill(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
