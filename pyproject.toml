@@ -23,7 +23,7 @@ isle-eval = "isle.evals:main"
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
 # Extra checks CI runs (kept out of "dev" so the app still starts offline without them)
-ci = ["pytest-cov>=5", "mypy>=1.11"]
+ci = ["pytest-cov>=5", "mypy>=2.5.0"]
 # Browser tests of the web UI (`make ui-test`); Chromium itself comes from `playwright install`
 ui = ["pytest-playwright>=0.7"]
 
